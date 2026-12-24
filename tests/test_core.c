@@ -608,6 +608,7 @@ static void test_sp_task_control_registers(void)
     assert(n64_bus_read32(&machine, 0x04080000u, &value));
     assert(value == 0x120u); /* SP_PC is word-aligned within 4 KiB IMEM. */
     assert(!machine.sp_task_pending);
+    assert(n64_bus_write32(&machine, 0x04040010u, 2u)); /* set HALT */
 
     assert(n64_bus_write32(&machine, 0x04040010u, 1u)); /* clear HALT */
     assert(machine.sp_task_pending);

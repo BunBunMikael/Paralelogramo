@@ -110,6 +110,13 @@ typedef struct {
     uint8_t ai_dma_count;
 } N64Machine;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#ifdef __cplusplus
+}
+#endif
 bool n64_machine_init(N64Machine *machine, const RomImage *rom);
 void n64_machine_destroy(N64Machine *machine);
 bool n64_bus_read8(const N64Machine *machine, uint32_t address, uint8_t *value);

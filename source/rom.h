@@ -20,6 +20,14 @@ typedef struct {
     RomByteOrder source_order;
 } RomImage;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 bool rom_load(RomImage *rom, const char *path);
 void rom_unload(RomImage *rom);
 const char *rom_byte_order_name(RomByteOrder order);
+
+#ifdef __cplusplus
+}
+#endif

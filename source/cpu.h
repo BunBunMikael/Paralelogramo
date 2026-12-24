@@ -24,7 +24,15 @@ typedef struct {
     uint8_t count_cycle_remainder;
 } N64Cpu;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void n64_cpu_reset(N64Cpu *cpu);
 bool n64_cpu_boot_hle(N64Cpu *cpu, N64Machine *machine);
 bool n64_cpu_step(N64Cpu *cpu, N64Machine *machine);
 void n64_cpu_run(N64Cpu *cpu, N64Machine *machine, uint32_t instruction_budget);
+
+#ifdef __cplusplus
+}
+#endif

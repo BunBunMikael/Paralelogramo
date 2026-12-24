@@ -410,7 +410,7 @@ static void test_vr4300_cop1_single_precision_arithmetic(void)
         (0x11u << 26) | (4u << 21) | (8u << 16) | (1u << 11),
         (0x11u << 26) | (4u << 21) | (9u << 16) | (2u << 11),
         (0x11u << 26) | (16u << 21) | (2u << 16) | (1u << 11) | (3u << 6),
-        (0x11u << 26) | (9u << 16) | (10u << 11) | (3u << 6)
+        (0x11u << 26) | (10u << 16) | (3u << 11)
     };
     for (unsigned i = 0; i < 6; i++)
         assert(n64_bus_write32(&machine, 0x100u + i * 4u, program[i]));

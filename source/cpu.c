@@ -15,7 +15,7 @@
 enum {
     CP0_INDEX = 0, CP0_RANDOM = 1, CP0_ENTRYLO0 = 2, CP0_ENTRYLO1 = 3,
     CP0_PAGEMASK = 5, CP0_WIRED = 6,
-    CP0_BADVADDR = 8, CP0_COUNT = 9, CP0_ENTRYHI = 10,
+    CP0_CONTEXT = 4, CP0_BADVADDR = 8, CP0_COUNT = 9, CP0_ENTRYHI = 10,
     CP0_COMPARE = 11, CP0_STATUS = 12, CP0_CAUSE = 13,
     CP0_EPC = 14, CP0_PRID = 15, CP0_CONFIG = 16,
     CP0_LLADDR = 17, CP0_WATCHLO = 18, CP0_WATCHHI = 19,
@@ -28,7 +28,14 @@ static uint64_t sx8(uint8_t v) { return (uint64_t)(int64_t)(int8_t)v; }
 
 static void exception(N64Cpu *c, unsigned code, uint64_t bad)
 {
-    c->cp0[CP0_BADVADDR] = bad;
+    if (code >= 1u && code <= 5u) {
+        c->cp0[CP0_BADVADDR] = bad;
+        c->cp0[CP0_CONTEXT] = (c->cp0[CP0_CONTEXT] & ~0x007ffff0ull) |
+                              ((bad >> 9) & 0x007ffff0ull);
+        c->cp0[CP0_XCONTEXT] = (c->cp0[CP0_XCONTEXT] & ~0x7ffffff0ull) |
+                               ((bad >> 9) & 0x7ffffff0ull);
+        c->cp0[CP0_ENTRYHI] = (c->cp0[CP0_ENTRYHI] & 0xffu) | (bad & 0xffffe000ull);
+    }
     c->cp0[CP0_CAUSE] = (c->cp0[CP0_CAUSE] & ~0x7cu) | ((uint64_t)code << 2);
     if (!(c->cp0[CP0_STATUS] & 2u)) {
         c->cp0[CP0_EPC] = c->pc;
@@ -192,7 +199,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     case 0x0f: result=sx32((uint32_t)UIMM(ins)<<16); write_rt=true; break;
     case 0x10:
         if(rs==0){result=c->cp0[rd];write_rt=true;}
-        else if(rs==4){c->cp0[rd]=b;if(rd==CP0_WIRED)c->cp0[CP0_RANDOM]=31u;}
+        else if(rs==4){c->cp0[rd]=b;if(rd==CP0_WIRED)c->cp0[CP0_RANDOM]=31u;if(rd==CP0_COMPARE)c->cp0[CP0_CAUSE]&=~(1ull<<15);}
         else if(rs==16&&fn==0x18){c->pc=c->cp0[CP0_EPC];c->next_pc=c->pc+4;c->cp0[CP0_STATUS]&=~2ull;}
         else if(rs==16&&fn==0x01){unsigned i=(unsigned)c->cp0[CP0_INDEX]&31u;c->cp0[CP0_PAGEMASK]=c->tlb[i].page_mask;c->cp0[CP0_ENTRYHI]=c->tlb[i].entry_hi;c->cp0[2]=c->tlb[i].entry_lo0;c->cp0[3]=c->tlb[i].entry_lo1;}
         else if(rs==16&&(fn==0x02||fn==0x06)){unsigned i=fn==0x02?(unsigned)c->cp0[CP0_INDEX]&31u:(unsigned)c->cp0[CP0_RANDOM]&31u;c->tlb[i].page_mask=(uint32_t)c->cp0[CP0_PAGEMASK]&0x01ffe000u;c->tlb[i].entry_hi=(uint32_t)c->cp0[CP0_ENTRYHI];c->tlb[i].entry_lo0=(uint32_t)c->cp0[2]&0x03ffffffu;c->tlb[i].entry_lo1=(uint32_t)c->cp0[3]&0x03ffffffu;}
@@ -271,12 +278,22 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     c->gpr[0]=0;
     c->instructions++;
     n64_machine_advance_cycles(m,1);
-    if ((c->cp0[CP0_STATUS]&1u) && n64_machine_cpu_interrupt_pending(m)) {
+    c->cp0[CP0_COUNT]=(uint32_t)(c->cp0[CP0_COUNT]+1u);
+    if ((uint32_t)c->cp0[CP0_COUNT] == (uint32_t)c->cp0[CP0_COMPARE])
+        c->cp0[CP0_CAUSE] |= 1ull<<15;
+    if (n64_machine_cpu_interrupt_pending(m))
+        c->cp0[CP0_CAUSE] |= 1ull<<10;
+    else
+        c->cp0[CP0_CAUSE] &= ~(1ull<<10);
+    uint64_t pending=(c->cp0[CP0_STATUS]&c->cp0[CP0_CAUSE]&0xff00u);
+    if ((c->cp0[CP0_STATUS]&1u) && !(c->cp0[CP0_STATUS]&6u) && pending) {
         c->pc=old_pc;
         exception(c,0,0);
         return false;
     }
-    c->cp0[CP0_COUNT]++;
+    uint64_t wired=c->cp0[CP0_WIRED]&31u;
+    uint64_t random=c->cp0[CP0_RANDOM]&31u;
+    c->cp0[CP0_RANDOM]=(random<=wired)?31u:random-1u;
     return true;
 }
 

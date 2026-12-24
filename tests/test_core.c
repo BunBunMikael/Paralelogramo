@@ -962,7 +962,8 @@ static void test_vr4300_unaligned_word_access(void)
     n64_cpu_run(&cpu,&machine,6);
     assert(cpu.gpr[9]==0x22334455u);
     uint32_t word=0;
-    assert(n64_bus_read32(&machine,0x401u,&word) && word==0x22334455u);
+    assert(n64_bus_read32(&machine,0x400u,&word) && word==0x00223344u);
+    assert(n64_bus_read32(&machine,0x404u,&word) && word==0x55000000u);
 
     n64_machine_destroy(&machine);
     rom_unload(&rom);

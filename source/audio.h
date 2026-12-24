@@ -1,18 +1,11 @@
 #pragma once
 
-#include "machine.h"
+#include <stddef.h>
+#include <stdint.h>
 
-#include <stdbool.h>
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-bool n64_audio_init(void);
-void n64_audio_update(N64Machine *machine);
-void n64_audio_reset(void);
-void n64_audio_exit(void);
-
-#ifdef __cplusplus
-}
-#endif
+void *n64_audio_create(void);
+void n64_audio_destroy(void *audio);
+void n64_audio_poll(void *audio);
+void n64_audio_submit_dma(void *audio, const uint8_t *rdram, size_t rdram_size,
+                          uint32_t address, uint32_t length,
+                          uint32_t dacrate, uint8_t country_code);

@@ -1,166 +1,191 @@
 #include "audio.h"
 
 #include <switch.h>
-#include <malloc.h>
+
+#include <stdlib.h>
 #include <string.h>
 
-#define N64_AUDIO_OUTPUT_RATE 48000u
-#define N64_AUDIO_FRAMES_PER_BUFFER 800u
-#define N64_AUDIO_BUFFER_COUNT 3u
-#define N64_AUDIO_BUFFER_SIZE 0x1000u
+#define N64_AUDIO_BUFFER_COUNT 4u
+#define N64_AUDIO_BUFFER_SIZE  0x40000u
+#define N64_AUDIO_BUFFER_FRAMES (N64_AUDIO_BUFFER_SIZE / 4u)
 
 typedef struct {
-    AudioOutBuffer output;
-    int16_t *samples;
-    bool queued;
-} N64AudioBuffer;
+    AudioOutBuffer buffers[N64_AUDIO_BUFFER_COUNT];
+    bool in_use[N64_AUDIO_BUFFER_COUNT];
+    uint32_t output_rate;
+    bool started;
+} N64Audio;
 
-static N64AudioBuffer buffers[N64_AUDIO_BUFFER_COUNT];
-static bool audio_initialized;
-static bool current_valid;
-static bool next_valid;
-static int16_t current_left, current_right;
-static int16_t next_left, next_right;
-static uint32_t resample_phase;
-static uint32_t previous_source_rate;
-
-static void reset_resampler(void)
+static uint32_t n64_audio_clock(uint8_t country)
 {
-    current_valid = false;
-    next_valid = false;
-    current_left = current_right = 0;
-    next_left = next_right = 0;
-    resample_phase = 0;
-    previous_source_rate = 0;
-}
-
-bool n64_audio_init(void)
-{
-    if (audio_initialized)
-        return true;
-    if (R_FAILED(audoutInitialize()))
-        return false;
-    if (R_FAILED(audoutStartAudioOut())) {
-        audoutExit();
-        return false;
-    }
-    memset(buffers, 0, sizeof(buffers));
-    for (unsigned i = 0; i < N64_AUDIO_BUFFER_COUNT; i++) {
-        buffers[i].samples = (int16_t *)memalign(0x1000u, N64_AUDIO_BUFFER_SIZE);
-        if (!buffers[i].samples) {
-            for (unsigned j = 0; j < i; j++)
-                free(buffers[j].samples);
-            audoutStopAudioOut();
-            audoutExit();
-            return false;
-        }
-        memset(buffers[i].samples, 0, N64_AUDIO_BUFFER_SIZE);
-        buffers[i].output.buffer = buffers[i].samples;
-        buffers[i].output.buffer_size = N64_AUDIO_BUFFER_SIZE;
-        buffers[i].output.data_size = N64_AUDIO_FRAMES_PER_BUFFER * 2u * sizeof(int16_t);
-        buffers[i].output.data_offset = 0;
-    }
-    reset_resampler();
-    audio_initialized = true;
-    return true;
-}
-
-static bool source_pop(N64Machine *machine, int16_t *left, int16_t *right)
-{
-    return n64_machine_audio_pop(machine, left, right);
-}
-
-static void ensure_samples(N64Machine *machine)
-{
-    if (!current_valid)
-        current_valid = source_pop(machine, &current_left, &current_right);
-    if (!next_valid)
-        next_valid = source_pop(machine, &next_left, &next_right);
-}
-
-static void fill_buffer(N64Machine *machine, int16_t *output)
-{
-    uint32_t source_rate = n64_machine_audio_sample_rate(machine);
-    if (source_rate != previous_source_rate) {
-        reset_resampler();
-        previous_source_rate = source_rate;
-    }
-    if (!source_rate || source_rate > 192000u) {
-        memset(output, 0, N64_AUDIO_FRAMES_PER_BUFFER * 2u * sizeof(int16_t));
-        return;
-    }
-
-    for (unsigned i = 0; i < N64_AUDIO_FRAMES_PER_BUFFER; i++) {
-        ensure_samples(machine);
-        int32_t left = current_valid ? current_left : 0;
-        int32_t right = current_valid ? current_right : 0;
-        if (current_valid && next_valid) {
-            left += (int32_t)(((int64_t)(next_left - current_left) * resample_phase) /
-                              N64_AUDIO_OUTPUT_RATE);
-            right += (int32_t)(((int64_t)(next_right - current_right) * resample_phase) /
-                               N64_AUDIO_OUTPUT_RATE);
-        }
-        output[i * 2u] = (int16_t)left;
-        output[i * 2u + 1u] = (int16_t)right;
-
-        resample_phase += source_rate;
-        while (resample_phase >= N64_AUDIO_OUTPUT_RATE) {
-            resample_phase -= N64_AUDIO_OUTPUT_RATE;
-            if (next_valid) {
-                current_left = next_left;
-                current_right = next_right;
-                current_valid = true;
-            } else {
-                current_valid = false;
-            }
-            next_valid = source_pop(machine, &next_left, &next_right);
-        }
+    switch (country) {
+    case 'P': case 'D': case 'F': case 'I': case 'S':
+    case 'H': case 'L': case 'M': case 'N': case 'R': case 'C':
+        return 49656530u;
+    case 'B':
+        return 48628316u;
+    default:
+        return 48681812u;
     }
 }
 
-void n64_audio_update(N64Machine *machine)
+void n64_audio_poll(void *opaque)
 {
-    if (!audio_initialized || !machine)
+    N64Audio *audio = (N64Audio *)opaque;
+    if (!audio || !audio->started)
         return;
 
-    for (unsigned i = 0; i < N64_AUDIO_BUFFER_COUNT; i++) {
-        if (buffers[i].queued) {
-            bool contains = true;
-            if (R_SUCCEEDED(audoutContainsAudioOutBuffer(&buffers[i].output, &contains)) && !contains)
-                buffers[i].queued = false;
-        }
-        if (!buffers[i].queued) {
-            fill_buffer(machine, buffers[i].samples);
-            armDCacheFlush(buffers[i].samples, N64_AUDIO_BUFFER_SIZE);
-            if (R_SUCCEEDED(audoutAppendAudioOutBuffer(&buffers[i].output)))
-                buffers[i].queued = true;
+    for (;;) {
+        AudioOutBuffer *released = NULL;
+        u32 count = 0;
+        Result rc = audoutGetReleasedAudioOutBuffer(&released, &count);
+        if (R_FAILED(rc) || !count || !released)
             break;
+        for (unsigned i = 0; i < N64_AUDIO_BUFFER_COUNT; i++) {
+            if (released == &audio->buffers[i]) {
+                audio->in_use[i] = false;
+                break;
+            }
         }
     }
 }
 
-void n64_audio_reset(void)
+void *n64_audio_create(void)
 {
-    if (!audio_initialized)
-        return;
-    bool flushed = false;
-    (void)audoutFlushAudioOutBuffers(&flushed);
-    for (unsigned i = 0; i < N64_AUDIO_BUFFER_COUNT; i++)
-        buffers[i].queued = false;
-    reset_resampler();
+    if (R_FAILED(audoutInitialize()))
+        return NULL;
+
+    N64Audio *audio = (N64Audio *)calloc(1, sizeof(*audio));
+    if (!audio) {
+        audoutExit();
+        return NULL;
+    }
+
+    audio->output_rate = audoutGetSampleRate();
+    if (!audio->output_rate || audoutGetChannelCount() != 2u ||
+        audoutGetPcmFormat() != PcmFormat_Int16) {
+        free(audio);
+        audoutExit();
+        return NULL;
+    }
+
+    for (unsigned i = 0; i < N64_AUDIO_BUFFER_COUNT; i++) {
+        audio->buffers[i].buffer = aligned_alloc(0x1000u, N64_AUDIO_BUFFER_SIZE);
+        if (!audio->buffers[i].buffer) {
+            for (unsigned j = 0; j < i; j++)
+                free(audio->buffers[j].buffer);
+            free(audio);
+            audoutExit();
+            return NULL;
+        }
+        memset(audio->buffers[i].buffer, 0, N64_AUDIO_BUFFER_SIZE);
+        audio->buffers[i].buffer_size = N64_AUDIO_BUFFER_SIZE;
+    }
+
+    if (R_FAILED(audoutStartAudioOut())) {
+        for (unsigned i = 0; i < N64_AUDIO_BUFFER_COUNT; i++)
+            free(audio->buffers[i].buffer);
+        free(audio);
+        audoutExit();
+        return NULL;
+    }
+
+    audio->started = true;
+    return audio;
 }
 
-void n64_audio_exit(void)
+void n64_audio_destroy(void *opaque)
 {
-    if (!audio_initialized)
+    N64Audio *audio = (N64Audio *)opaque;
+    if (!audio)
         return;
-    (void)audoutStopAudioOut();
-    audoutExit();
-    for (unsigned i = 0; i < N64_AUDIO_BUFFER_COUNT; i++) {
-        free(buffers[i].samples);
-        buffers[i].samples = NULL;
+
+    if (audio->started) {
+        audoutStopAudioOut();
+        bool flushed = false;
+        audoutFlushAudioOutBuffers(&flushed);
+        audoutExit();
     }
-    memset(buffers, 0, sizeof(buffers));
-    reset_resampler();
-    audio_initialized = false;
+    for (unsigned i = 0; i < N64_AUDIO_BUFFER_COUNT; i++)
+        free(audio->buffers[i].buffer);
+    free(audio);
+}
+
+static int16_t read_sample(const uint8_t *rdram, uint32_t mask,
+                           uint32_t address, uint32_t frame, unsigned channel)
+{
+    uint32_t offset = (address + frame * 4u + channel * 2u) & mask;
+    uint32_t next = (offset + 1u) & mask;
+    return (int16_t)(((uint16_t)rdram[offset] << 8) | rdram[next]);
+}
+
+static int find_free_buffer(N64Audio *audio)
+{
+    n64_audio_poll(audio);
+    for (unsigned i = 0; i < N64_AUDIO_BUFFER_COUNT; i++) {
+        if (!audio->in_use[i])
+            return (int)i;
+    }
+    return -1;
+}
+
+void n64_audio_submit_dma(void *opaque, const uint8_t *rdram, size_t rdram_size,
+                          uint32_t address, uint32_t length,
+                          uint32_t dacrate, uint8_t country_code)
+{
+    N64Audio *audio = (N64Audio *)opaque;
+    if (!audio || !audio->started || !rdram || rdram_size < 4u || length < 4u)
+        return;
+
+    uint32_t input_frames = length / 4u;
+    uint32_t source_rate = n64_audio_clock(country_code) / (dacrate + 1u);
+    if (!source_rate)
+        source_rate = audio->output_rate;
+
+    uint64_t output_frames = ((uint64_t)input_frames * audio->output_rate +
+                              source_rate - 1u) / source_rate;
+    if (!output_frames)
+        return;
+
+    uint64_t step = ((uint64_t)source_rate << 32) / audio->output_rate;
+    uint32_t mask = (uint32_t)(rdram_size - 1u);
+    uint64_t output_index = 0;
+
+    while (output_index < output_frames) {
+        int slot = find_free_buffer(audio);
+        if (slot < 0)
+            return;
+
+        AudioOutBuffer *buffer = &audio->buffers[slot];
+        int16_t *destination = (int16_t *)buffer->buffer;
+        uint64_t chunk = output_frames - output_index;
+        if (chunk > N64_AUDIO_BUFFER_FRAMES)
+            chunk = N64_AUDIO_BUFFER_FRAMES;
+
+        for (uint64_t i = 0; i < chunk; i++) {
+            uint64_t position = (output_index + i) * step;
+            uint32_t source_index = (uint32_t)(position >> 32);
+            uint32_t fraction = (uint32_t)position;
+            if (source_index >= input_frames)
+                source_index = input_frames - 1u;
+            uint32_t next_index = source_index + 1u < input_frames
+                                      ? source_index + 1u : source_index;
+
+            for (unsigned channel = 0; channel < 2u; channel++) {
+                int32_t a = read_sample(rdram, mask, address, source_index, channel);
+                int32_t b = read_sample(rdram, mask, address, next_index, channel);
+                int64_t interpolated = (int64_t)a +
+                    (((int64_t)(b - a) * fraction) >> 32);
+                destination[i * 2u + channel] = (int16_t)interpolated;
+            }
+        }
+
+        buffer->data_offset = 0;
+        buffer->data_size = chunk * 4u;
+        buffer->next = NULL;
+        if (R_FAILED(audoutAppendAudioOutBuffer(buffer)))
+            return;
+        audio->in_use[slot] = true;
+        output_index += chunk;
+    }
 }

@@ -31,11 +31,11 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: switchbrew/libnx
-          path: build/libnx
+          path: libnx-src
           submodules: recursive
 
       - name: Build and install libnx
-        working-directory: build/libnx
+        working-directory: libnx-src
         run: |
           make -j"$(nproc)"
           make install

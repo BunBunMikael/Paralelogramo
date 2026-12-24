@@ -47,7 +47,7 @@ Reference: https://github.com/libretro/parallel-rsp
 
 Adapt the VR4300 and the N64 machine implementation from ares into the standalone machine layer. Preserve architectural behavior while replacing ares framework facilities (thread scheduler, memory abstractions, debugger, node system, and platform callbacks) with the project's own bus, event scheduler, and libnx-facing interfaces.
 
-The first native C interpreter layer is in `source/cpu.c` and `source/cpu.h`. It is a starting point only; it does not yet implement the complete VR4300. Continue adapting the full ares CPU semantics, including TLB translation, caches, CP0, CP1/FPU, exceptions, and precise branch-delay behavior. Do not switch to CEN64 as the CPU base.
+The first native C interpreter layer is in `source/cpu.c` and `source/cpu.h`. It is a starting point only; it does not yet implement the complete VR4300. The frontend now invokes its HLE boot path and runs it after ROM loading. Continue adapting the full ares CPU semantics, including TLB translation, caches, CP0, CP1/FPU exceptions, and precise branch-delay behavior. Do not switch to CEN64 as the CPU base.
 
 ## Machine bus and scheduler
 
@@ -95,4 +95,4 @@ This is a source pin, not yet a linked component. The current upstream CMake tar
 
 ## RSP task handoff
 
-The machine now models the separate SP PC register at `0x04080000` and records an RSP task request when software clears SP HALT. This creates the control boundary needed to attach the pinned ParaLLEl-RSP execution core without coupling it to the VR4300 decoder. The request is currently latched only; no RSP task execution is connected yet.
+The machine now models the separate SP PC register at `0x04080000` and records an RSP task request when software clears SP HALT. This creates the control boundary needed to attach the pinned ParaLLEl-RSP execution core without coupling it to the VR4300 decoder. The request is currently latched only; no RSP task execution is connected yet. The VR4300 frontend loop and this handoff are present, but there is no game rendering or audio output.

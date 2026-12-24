@@ -821,6 +821,7 @@ bool n64_bus_write32(N64Machine *machine, uint32_t address, uint32_t value)
     }
     if (in_range(p, N64_PIF_BASE, N64_PIF_RAM_SIZE)) {
         store_be32(machine->pif_ram + (p - N64_PIF_BASE), value);
+        pif_parse_joybus(machine);
         return true;
     }
     for (unsigned i = 0; i < 4; i++) {
@@ -841,6 +842,7 @@ bool n64_bus_write8(N64Machine *machine, uint32_t address, uint8_t value)
     }
     if (in_range(p, N64_PIF_BASE, N64_PIF_RAM_SIZE)) {
         machine->pif_ram[p - N64_PIF_BASE] = value;
+        pif_parse_joybus(machine);
         return true;
     }
     if (p < machine->rdram_size) { machine->rdram[p] = value; return true; }

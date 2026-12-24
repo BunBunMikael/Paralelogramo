@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "machine.h"
+#include "cpu.h"
 #include "rom.h"
 
 static void write_temp_rom(const uint8_t *bytes, size_t size, char path[64])
@@ -211,6 +212,52 @@ static void test_vi_and_ai_timing(void)
     unlink(path);
 }
 
+
+static uint32_t enc_i(unsigned op, unsigned rs, unsigned rt, int imm)
+{
+    return (op << 26) | (rs << 21) | (rt << 16) | ((uint16_t)imm);
+}
+
+static uint32_t enc_r(unsigned rs, unsigned rt, unsigned rd, unsigned fn)
+{
+    return (rs << 21) | (rt << 16) | (rd << 11) | fn;
+}
+
+static void test_vr4300_integer_execution(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    /* Program at KSEG0: t0=5, t1=7, t2=t0+t1, store/load t2. */
+    const uint32_t program[] = {
+        enc_i(0x09,0,8,5), enc_i(0x09,0,9,7),
+        enc_r(8,9,10,0x21), enc_i(0x2b,0,10,0x200),
+        enc_i(0x23,0,11,0x200), 0
+    };
+    for (unsigned i=0;i<sizeof(program)/sizeof(program[0]);i++)
+        assert(n64_bus_write32(&machine,0x100u+i*4u,program[i]));
+
+    N64Cpu cpu;
+    n64_cpu_reset(&cpu);
+    cpu.pc=0xffffffff80000100ull;
+    cpu.next_pc=cpu.pc+4;
+    n64_cpu_run(&cpu,&machine,5);
+    assert(cpu.gpr[8]==5);
+    assert(cpu.gpr[9]==7);
+    assert(cpu.gpr[10]==12);
+    assert(cpu.gpr[11]==12);
+    assert(cpu.instructions==5);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 int main(void)
 {
     test_rom_byte_orders();
@@ -218,6 +265,7 @@ int main(void)
     test_pi_cartridge_dma();
     test_sp_and_si_dma();
     test_vi_and_ai_timing();
+    test_vr4300_integer_execution();
     puts("Paralelogramo core tests passed.");
     return 0;
 }

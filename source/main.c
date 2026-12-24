@@ -77,7 +77,7 @@ int main(int argc, char *argv[])
     } else if (!browser_init(&browser, "sdmc:/")) {
         snprintf(message, sizeof(message), "Could not read the SD card root.");
         memset(&browser, 0, sizeof(browser));
-        snprintf(browser.path, sizeof(browser.path), "/");
+        snprintf(browser.path, sizeof(browser.path), "sdmc:/");
     }
 
     while (appletMainLoop()) {

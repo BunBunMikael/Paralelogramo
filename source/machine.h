@@ -52,6 +52,11 @@ typedef struct {
     uint32_t si_regs[8];
     uint32_t ri_regs[8];
     bool ri_current_loaded;
+    uint32_t rdram_regs[4][16];
+    uint16_t rdram_device_id[4];
+    uint32_t rdram_row[4];
+    uint8_t rdram_present_mask;
+    uint8_t rdram_enable_mask;
     uint8_t pif_ram[N64_PIF_RAM_SIZE];
     N64ControllerState controller[4];
 

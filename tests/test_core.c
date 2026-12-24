@@ -362,6 +362,30 @@ static void test_ri_registers(void)
     unlink(path);
 }
 
+static void test_rdram_register_interface(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    assert(n64_bus_write32(&machine,0x04700008u,1u)); /* RI_CURRENT_LOAD */
+    assert(n64_bus_write32(&machine,0x0470000cu,0x14u)); /* select RDRAM */
+    assert(n64_bus_write32(&machine,0x03f8000cu,1u<<25)); /* broadcast RDRAM enable */
+    uint32_t value=0;
+    assert(n64_bus_read32(&machine,0x03f00000u,&value) && value==0xb4190010u);
+    assert(n64_bus_read32(&machine,0x03f00024u,&value) && value==0x00000500u);
+    assert(n64_bus_write32(&machine,0x03f80200u,0x12345678u)); /* broadcast row */
+    assert(n64_bus_read32(&machine,0x03f00200u,&value) && value==0x12345678u);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_pif_controller_read(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -408,6 +432,7 @@ int main(void)
     test_vr4300_tlb_translation();
     test_vr4300_unaligned_word_access();
     test_ri_registers();
+    test_rdram_register_interface();
     test_pif_controller_read();
     puts("Paralelogramo core tests passed.");
     return 0;

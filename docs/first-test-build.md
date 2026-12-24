@@ -24,6 +24,6 @@ The first NRO intended for actual game testing is a functional integration miles
 
 ## Current progress snapshot
 
-Implemented foundations: SD browser, ROM loader and byte-order normalization, base 4 MiB RDRAM, cartridge reads, preliminary MI/SP/DP/VI/AI/PI/SI register/DMA models and RI register access, partial VR4300 integer interpreter with initial 32-entry TLB translation and CP0 TLB operations, basic Joybus controller status/read, and Switch controller mapping.
+Implemented foundations: SD browser, ROM loader and byte-order normalization, base 4 MiB RDRAM, cartridge reads, preliminary MI/SP/DP/VI/AI/PI/SI register/DMA models and initial RI/RDRAM register access, partial VR4300 integer interpreter with initial 32-entry TLB translation and CP0 TLB operations, basic Joybus controller status/read, and Switch controller mapping.
 
 Not yet a bootable emulator: the VR4300 is not connected to the frontend; PIF/CIC boot is absent; CPU/TLB/FPU/cache behavior is incomplete; ParaLLEl-RSP and ParaLLEl-RDP are not integrated; NVK compatibility is not validated; VI scanout and audio playback are absent. The first test build is therefore not ready.

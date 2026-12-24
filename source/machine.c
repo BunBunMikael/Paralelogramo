@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define N64_RDRAM_REG_BASE 0x03f00000u
+#define N64_RDRAM_REG_SIZE 0x00100000u
 #define N64_SP_MEM_BASE  0x04000000u
 #define N64_SP_REG_BASE  0x04040000u
 #define N64_DPC_BASE     0x04100000u
@@ -203,8 +205,95 @@ static void ai_complete_head(N64Machine *m)
         m->ai_regs[1] = 0;
 }
 
+static bool ri_active(const N64Machine *m)
+{
+    return m->ri_current_loaded && m->ri_regs[3] == 0x14u;
+}
+
+static uint16_t rdram_decode_device_id(uint32_t value)
+{
+    return (uint16_t)((value >> 26 & 0x3fu) |
+        ((value >> 23 & 1u) << 6) |
+        ((value >> 8 & 0xffu) << 7) |
+        ((value >> 7 & 1u) << 15));
+}
+
+static int rdram_select_chip(const N64Machine *m, uint32_t select)
+{
+    int disabled_match=-1;
+    for(unsigned i=0;i<4;i++) {
+        if(!(m->rdram_present_mask&(1u<<i))) continue;
+        bool match=(m->rdram_device_id[i]&~1u)==(select&~1u);
+        if(!match) continue;
+        if(m->rdram_enable_mask&(1u<<i)) return (int)i;
+        if(disabled_match<0) disabled_match=(int)i;
+    }
+    return disabled_match;
+}
+
+static bool rdram_register_read(const N64Machine *m,uint32_t address,uint32_t *value)
+{
+    uint32_t offset=address-N64_RDRAM_REG_BASE;
+    bool broadcast=((address>>19)&1u)!=0;
+    uint32_t select=(address>>10)&0x1ffu;
+    uint32_t reg_offset=offset&0x3ffu;
+    if(broadcast||!ri_active(m)){*value=0;return true;}
+    int chip=rdram_select_chip(m,select);
+    if(chip<0){*value=0;return true;}
+    if(reg_offset>=0x200u){*value=m->rdram_row[chip];return true;}
+    unsigned index=(reg_offset>>2)&15u;
+    if(!(m->rdram_enable_mask&(1u<<chip))){*value=0;return true;}
+    if(index==2) *value=m->rdram_regs[chip][2]|0x03030203u;
+    else *value=m->rdram_regs[chip][index];
+    return true;
+}
+
+static void rdram_write_chip_register(N64Machine *m,unsigned chip,unsigned index,uint32_t value)
+{
+    if(index==0||index>=10||!(m->rdram_present_mask&(1u<<chip))) return;
+    if(index==1) {
+        m->rdram_regs[chip][1]=value;
+        m->rdram_device_id[chip]=rdram_decode_device_id(value);
+    } else if(index==3) {
+        m->rdram_regs[chip][3]=value;
+        if(value&(1u<<25)) m->rdram_enable_mask|=(uint8_t)(1u<<chip);
+        else m->rdram_enable_mask&=(uint8_t)~(1u<<chip);
+    } else if(index==2) {
+        m->rdram_regs[chip][2]=value&0x38381838u;
+    } else {
+        m->rdram_regs[chip][index]=value;
+    }
+}
+
+static bool rdram_register_write(N64Machine *m,uint32_t address,uint32_t value)
+{
+    uint32_t offset=address-N64_RDRAM_REG_BASE;
+    bool broadcast=((address>>19)&1u)!=0;
+    uint32_t select=(address>>10)&0x1ffu;
+    uint32_t reg_offset=offset&0x3ffu;
+    if(!ri_active(m)) return true;
+    if(reg_offset>=0x200u) {
+        if(broadcast) {
+            for(unsigned i=0;i<4;i++) if(m->rdram_present_mask&(1u<<i)) m->rdram_row[i]=value;
+        } else {
+            int chip=rdram_select_chip(m,select);
+            if(chip>=0) m->rdram_row[chip]=value;
+        }
+        return true;
+    }
+    unsigned index=(reg_offset>>2)&15u;
+    if(broadcast) {
+        for(unsigned i=0;i<4;i++) rdram_write_chip_register(m,i,index,value);
+    } else {
+        int chip=rdram_select_chip(m,select);
+        if(chip>=0) rdram_write_chip_register(m,(unsigned)chip,index,value);
+    }
+    return true;
+}
+
 static bool read_register(const N64Machine *m, uint32_t address, uint32_t *value)
 {
+    if (in_range(address,N64_RDRAM_REG_BASE,N64_RDRAM_REG_SIZE)) return rdram_register_read(m,address,value);
     if (in_range(address, N64_MI_BASE, 0x10u)) {
         switch (address & 0x0fu) {
         case 0x00: *value = m->mi_mode; return true;
@@ -259,6 +348,7 @@ static bool read_register(const N64Machine *m, uint32_t address, uint32_t *value
 
 static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
 {
+    if (in_range(address,N64_RDRAM_REG_BASE,N64_RDRAM_REG_SIZE)) return rdram_register_write(m,address,value);
     if (in_range(address, N64_MI_BASE, 0x10u)) {
         switch (address & 0x0fu) {
         case 0x00: {
@@ -439,6 +529,12 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
     if (!machine->rdram)
         return false;
     machine->rdram_size = N64_RDRAM_BASE_SIZE;
+    machine->rdram_present_mask=0x03u;
+    for(unsigned i=0;i<4;i++) {
+        machine->rdram_regs[i][0]=0xb4190010u;
+        machine->rdram_regs[i][2]=0x23u;
+        machine->rdram_regs[i][9]=0x00000500u;
+    }
     machine->rom = rom;
     machine->mi_mode = 0x0080u;
     machine->vi_regs[6] = 524u; /* NTSC vertical sync: 525 lines */
@@ -562,7 +658,8 @@ bool n64_bus_read8(const N64Machine *machine, uint32_t address, uint8_t *value)
         size_t offset = (size_t)(p - N64_CART_ROM_BASE);
         if (offset < machine->rom->size) { *value = machine->rom->data[offset]; return true; }
     }
-    if ((p >= N64_MI_BASE && p < N64_MI_BASE + 0x10u) ||
+    if ((p >= N64_RDRAM_REG_BASE && p < N64_RDRAM_REG_BASE + N64_RDRAM_REG_SIZE) ||
+        (p >= N64_MI_BASE && p < N64_MI_BASE + 0x10u) ||
         (p >= N64_SP_REG_BASE && p < N64_SP_REG_BASE + 0x20u) ||
         (p >= N64_DPC_BASE && p < N64_DPC_BASE + 0x20u) ||
         (p >= N64_VI_BASE && p < N64_VI_BASE + 0x38u) ||

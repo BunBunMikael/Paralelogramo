@@ -271,7 +271,7 @@ static bool execute_one(N64Machine *machine)
     }
 
     if (write_rt && rt) rsp_state.sr[rt] = result;
-    if (write_rd && rd) rsp_state.sr[rd] = result;
+    if (write_rd && rd) { rsp_state.sr[rd] = result; std::fprintf(stderr, "COMMIT rd=%u result=%08x\\n", rd, result); }
     rsp_state.sr[0] = 0;
 
     if (had_delay) {

@@ -514,6 +514,50 @@ static void test_vr4300_cop1_fr0_pairing(void)
 
 
 
+
+static void test_vr4300_regimm_delay_slot_and_likely(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    N64Cpu cpu;
+    n64_cpu_reset(&cpu);
+    cpu.pc = 0xffffffff80000100ull;
+    cpu.next_pc = cpu.pc + 4u;
+    cpu.gpr[1] = 0u;
+    uint32_t bltz_not_taken = (1u << 21) | 1u;
+    assert(n64_bus_write32(&machine, 0x100u, bltz_not_taken));
+    assert(n64_bus_write32(&machine, 0x104u, 0x0000000cu));
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(cpu.delay_slot && cpu.branch_pc == 0xffffffff80000100ull);
+    assert(!n64_cpu_step(&cpu, &machine));
+    assert(cpu.cp0[14] == 0xffffffff80000100ull);
+    assert(cpu.cp0[13] & (1ull << 31));
+
+    n64_cpu_reset(&cpu);
+    cpu.pc = 0xffffffff80000100ull;
+    cpu.next_pc = cpu.pc + 4u;
+    cpu.gpr[1] = 0u;
+    uint32_t bltzl_not_taken = (1u << 21) | (2u << 16) | 1u;
+    uint32_t addiu_r2_9 = (0x09u << 26) | (2u << 16) | 9u;
+    uint32_t addiu_r3_7 = (0x09u << 26) | (3u << 16) | 7u;
+    assert(n64_bus_write32(&machine, 0x100u, bltzl_not_taken));
+    assert(n64_bus_write32(&machine, 0x104u, addiu_r2_9));
+    assert(n64_bus_write32(&machine, 0x108u, addiu_r3_7));
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(cpu.gpr[2] == 0u && cpu.gpr[3] == 7u);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_vr4300_cp0_transfer_and_timer(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -1127,6 +1171,7 @@ int main(void)
     test_vr4300_cop1_arithmetic();
     test_vr4300_fpu_divide_by_zero_exception();
     test_vr4300_cp0_transfer_and_timer();
+    test_vr4300_regimm_delay_slot_and_likely();
     test_vr4300_tlb_translation();
     test_vr4300_unaligned_word_access();
     test_ri_registers();

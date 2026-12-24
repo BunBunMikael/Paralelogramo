@@ -534,6 +534,18 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     case 0x00:
         switch(fn) {
         case 0x00: result=sx32((uint32_t)b << sa); write_rd=true; break;
+        case 0x01:
+            if (!(c->cp0[CP0_STATUS] & (1ull << 29))) {
+                take_exception = true; exc = 11u;
+                c->cp0[CP0_CAUSE] = (c->cp0[CP0_CAUSE] & ~(3ull << 28)) | (1ull << 28);
+            } else {
+                unsigned cc = (rt >> 2) & 7u;
+                unsigned cc_bit = cc == 0u ? 23u : 24u + cc;
+                if (((c->fcr31 >> cc_bit) & 1u) == (rt & 1u)) {
+                    result = a; write_rd = true;
+                }
+            }
+            break;
         case 0x02: result=sx32((uint32_t)b >> sa); write_rd=true; break;
         case 0x03: result=sx32((uint32_t)((int32_t)b >> sa)); write_rd=true; break;
         case 0x04: result=sx32((uint32_t)b << (a & 31)); write_rd=true; break;
@@ -543,6 +555,9 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         case 0x09: result=c->next_pc; write_rd=true; c->next_pc=a; c->delay_slot=true; c->branch_pc=old_pc; break;
         case 0x0c: take_exception=true; exc=8; break;
         case 0x0d: take_exception=true; exc=9; break;
+        case 0x0a: if (b == 0u) { result = a; write_rd = true; } break;
+        case 0x0b: if (b != 0u) { result = a; write_rd = true; } break;
+        case 0x0f: break; /* SYNC is a no-op on the single-core scheduler. */
         case 0x10: result=c->hi; write_rd=true; break;
         case 0x11: c->hi=a; break;
         case 0x12: result=c->lo; write_rd=true; break;
@@ -598,14 +613,27 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         default: take_exception=true; break;
         }
         break;
-    case 0x01:
-        if ((rt==0 && (int64_t)a<0)||(rt==1 && (int64_t)a>=0)||
-            (rt==16 && (int64_t)a<0)||(rt==17 && (int64_t)a>=0)) {
-            if (rt>=16) c->gpr[31]=c->next_pc;
-            c->next_pc=branch_target(c->pc,simm);
-            c->delay_slot=true; c->branch_pc=old_pc;
-        } else if (rt==0 || rt==1 || rt==16 || rt==17) { c->delay_slot=true; c->branch_pc=old_pc; }
+    case 0x01: {
+        bool valid = rt == 0u || rt == 1u || rt == 2u || rt == 3u ||
+                     rt == 16u || rt == 17u || rt == 18u || rt == 19u;
+        if (!valid) { take_exception = true; break; }
+        bool bltz = (rt & 1u) == 0u;
+        bool likely = (rt & 2u) != 0u;
+        bool link = (rt & 16u) != 0u;
+        bool taken = bltz ? (int64_t)a < 0 : (int64_t)a >= 0;
+        if (taken) {
+            if (link) c->gpr[31] = c->next_pc;
+            c->next_pc = branch_target(c->pc, simm);
+            c->delay_slot = true;
+            c->branch_pc = old_pc;
+        } else if (likely) {
+            c->pc += 4u;
+        } else {
+            c->delay_slot = true;
+            c->branch_pc = old_pc;
+        }
         break;
+    }
     case 0x02: c->delay_slot=true; c->branch_pc=old_pc; c->next_pc=(c->pc&0xfffffffff0000000ull)|((uint64_t)(ins&0x03ffffffu)<<2); break;
     case 0x03: c->gpr[31]=c->next_pc; c->delay_slot=true; c->branch_pc=old_pc; c->next_pc=(c->pc&0xfffffffff0000000ull)|((uint64_t)(ins&0x03ffffffu)<<2); break;
     case 0x04: c->delay_slot=true; c->branch_pc=old_pc; if (a==b) c->next_pc=branch_target(c->pc,simm); break;
@@ -830,6 +858,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         c->llbit=false; write_rt=true; break;
     }
     case 0x2f: /* CACHE */ break;
+    case 0x33: /* PREF */ break;
     default: take_exception=true; break;
     }
 

@@ -37,7 +37,7 @@ Upstream: https://github.com/Themaister/parallel-rdp-standalone
 
 Evaluate the ParaLLEl-RSP implementation separately from the RDP. It is a programmable signal processor, not the VR4300 CPU. The implementation's JIT and host-specific paths must be audited for AArch64/Horizon; a software interpreter or portable execution path is preferable to bringing in an unnecessary JIT dependency on the first pass.
 
-The published Parallel-RSP project describes MIT or LGPLv3 licensing options; the GNU Lightning component has separate GPLv3/LGPLv3 terms if statically linked. Choose the MIT option where the actual source and configuration permit it, and do not include Lightning unless it is needed and its licensing/build implications are resolved.
+The published Parallel-RSP repository provides an MIT license option as well as an LGPLv3 option. Prefer the MIT-licensed source subset where applicable. GNU Lightning is a separate dependency with its own licensing and host-architecture implications; do not bring it in unless the selected RSP execution path actually requires it.
 
 Reference: https://github.com/libretro/parallel-rsp
 
@@ -80,12 +80,12 @@ These should be modeled behind the machine bus instead of implemented as ad-hoc 
 
 ## Test strategy
 
-1. Keep the devkitA64 NRO build green on every commit.
-2. Add host-side tests for pure components where possible (ROM byte-order normalization, address decoding, save-device serialization, and instruction helpers).
+1. Keep a reproducible devkitA64 NRO build available, but trigger it manually at substantial milestones rather than on every development commit.
+2. Add host-side tests for pure components where possible. Initial tests now cover ROM byte-order normalization and basic RDRAM/cartridge bus reads and writes.
 3. Add public N64 CPU/RSP conformance ROMs before commercial-game testing.
 4. Test RDP conformance independently of full game boot.
 5. Add end-to-end boot tests with a small homebrew ROM before expanding compatibility.
 
 ## Current implementation boundary
 
-The current code implements only the libnx application shell and SD browser. It does not yet implement the VR4300, RDRAM, RCP, RSP, RDP integration, audio, boot process, or save devices.
+The current code implements the libnx application shell, SD browser, ROM loading/byte-order normalization, and an initial machine memory layer. The machine layer currently allocates base 4 MiB RDRAM and maps cartridge ROM reads; it is not yet a complete N64 bus. VR4300 execution, RCP MMIO/registers, RSP, RDP integration, audio, boot/PIF/CIC behavior, and save devices remain unimplemented.

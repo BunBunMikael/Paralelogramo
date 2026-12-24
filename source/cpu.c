@@ -602,8 +602,15 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
 
 void n64_cpu_run(N64Cpu *cpu, N64Machine *machine, uint32_t instruction_budget)
 {
+    static uint32_t rsp_cycle_remainder;
     while (instruction_budget-- && !cpu->halted) {
         (void)n64_cpu_step(cpu,machine);
-        n64_rsp_run_pending(machine, 250000u);
+        /* RSP clock is 2/3 of the VR4300 clock. Advance one RSP instruction
+         * for every three CPU cycles, carrying the fractional phase. */
+        rsp_cycle_remainder += 2u;
+        if (rsp_cycle_remainder >= 3u) {
+            rsp_cycle_remainder -= 3u;
+            n64_rsp_run_pending(machine, 1u);
+        }
     }
 }

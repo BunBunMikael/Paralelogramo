@@ -57,6 +57,80 @@ static void sp_mem_write8(N64Machine *m, uint32_t offset, uint8_t value)
 }
 
 
+
+#define N64_RDP_QUEUE_CAPACITY 0x8000u
+
+void n64_machine_rdp_flush(N64Machine *m)
+{
+    static const uint8_t command_length[64] = {
+        1,1,1,1,1,1,1,1,4,6,12,14,12,14,20,22,
+        1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
+        1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,
+        1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
+    };
+    if (!m || !m->rdp_command_buffer || (m->dpc_regs[3] & 0x02u))
+        return;
+
+    uint32_t current = m->dpc_regs[2] & ~7u;
+    uint32_t end = m->dpc_regs[1] & ~7u;
+    if (current >= end)
+        return;
+
+    uint32_t length = (end - current) / 8u;
+    if (m->rdp_queue_size + length >= N64_RDP_QUEUE_CAPACITY)
+        return;
+
+    m->dpc_regs[5] = 1u; /* buffer busy */
+    m->dpc_regs[6] = 1u; /* pipe busy */
+    m->dpc_start_gclk = true;
+    m->dpc_ready = false;
+
+    while (current < end) {
+        uint32_t first, second;
+        if (m->dpc_regs[3] & 1u) {
+            uint32_t address = current & 0x0ff8u;
+            first = m->sp_mem[(address >> 2) & 0x3ffu];
+            second = m->sp_mem[((address + 4u) >> 2) & 0x3ffu];
+        } else {
+            uint32_t mask = (uint32_t)(m->rdram_size - 1u);
+            first = load_be32(m->rdram + (current & mask));
+            second = load_be32(m->rdram + ((current + 4u) & mask));
+        }
+        m->rdp_command_buffer[m->rdp_queue_size * 2u] = first;
+        m->rdp_command_buffer[m->rdp_queue_size * 2u + 1u] = second;
+        m->rdp_queue_size++;
+        current += 8u;
+    }
+
+    while (m->rdp_queue_offset < m->rdp_queue_size) {
+        uint32_t first = m->rdp_command_buffer[m->rdp_queue_offset * 2u];
+        uint32_t opcode = (first >> 24) & 0x3fu;
+        uint32_t command_words = command_length[opcode];
+        if (m->rdp_queue_offset + command_words > m->rdp_queue_size) {
+            /* Keep an incomplete command at the head for the next DPC_END. */
+            m->dpc_regs[0] = end;
+            m->dpc_regs[2] = end;
+            m->dpc_end_valid = true;
+            return;
+        }
+
+        if (opcode >= 8u)
+            m->rdp_commands_processed++;
+        if (opcode == 0x29u)
+            n64_machine_raise_interrupt(m, N64_MI_INTR_DP);
+        m->rdp_queue_offset += command_words;
+    }
+
+    m->rdp_queue_offset = 0;
+    m->rdp_queue_size = 0;
+    m->dpc_regs[2] = end;
+    m->dpc_end_valid = false;
+    m->dpc_regs[5] = 0;
+    m->dpc_regs[6] = 0;
+    m->dpc_regs[7] = 0;
+    m->dpc_ready = true;
+}
+
 static bool rdram_copy_from_cart(N64Machine *m, uint32_t dram, uint32_t cart,
                                  size_t length)
 {
@@ -413,7 +487,19 @@ static bool read_register(const N64Machine *m, uint32_t address, uint32_t *value
         return true;
     }
     if (in_range(address, N64_DPC_BASE, 0x20u)) {
-        *value = m->dpc_regs[(address - N64_DPC_BASE) >> 2];
+        unsigned index = (address - N64_DPC_BASE) >> 2;
+        if (index == 3u) {
+            *value = (m->dpc_regs[3] & 0x07u) |
+                     (m->dpc_start_gclk ? 0x08u : 0u) |
+                     (m->dpc_regs[7] ? 0x10u : 0u) |
+                     (m->dpc_regs[6] ? 0x20u : 0u) |
+                     (m->dpc_regs[5] ? 0x40u : 0u) |
+                     (m->dpc_ready ? 0x80u : 0u) |
+                     (m->dpc_end_valid ? 0x200u : 0u) |
+                     (m->dpc_start_valid ? 0x400u : 0u);
+        } else {
+            *value = m->dpc_regs[index];
+        }
         return true;
     }
     if (in_range(address, N64_VI_BASE, 0x38u)) {
@@ -518,25 +604,35 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
     if (in_range(address, N64_DPC_BASE, 0x20u)) {
         unsigned index = (address - N64_DPC_BASE) >> 2;
         switch (index) {
-        case 0: m->dpc_regs[0] = value & 0x00fffff8u; return true;
+        case 0:
+            if (!m->dpc_start_valid) {
+                m->dpc_regs[0] = value & 0x00fffff8u;
+                m->dpc_start_valid = true;
+            }
+            return true;
         case 1:
             m->dpc_regs[1] = value & 0x00fffff8u;
-            if (m->dpc_regs[2] < m->dpc_regs[1])
-                m->dpc_regs[2] = m->dpc_regs[1];
+            m->dpc_end_valid = true;
+            if (m->dpc_start_valid) {
+                m->dpc_regs[2] = m->dpc_regs[0];
+                m->dpc_start_valid = false;
+            }
+            n64_machine_rdp_flush(m);
             return true;
         case 3:
             if (value & 0x01u) m->dpc_regs[3] &= ~0x01u;
             if (value & 0x02u) m->dpc_regs[3] |= 0x01u;
-            if (value & 0x04u) m->dpc_regs[3] &= ~0x02u;
+            if (value & 0x04u) {
+                m->dpc_regs[3] &= ~0x02u;
+                n64_machine_rdp_flush(m);
+            }
             if (value & 0x08u) m->dpc_regs[3] |= 0x02u;
             if (value & 0x10u) m->dpc_regs[3] &= ~0x04u;
             if (value & 0x20u) m->dpc_regs[3] |= 0x04u;
-            if (value & 0x40u) m->dpc_regs[3] &= ~0x08u;
-            if (value & 0x80u) m->dpc_regs[3] |= 0x08u;
-            if (value & 0x100u) m->dpc_regs[3] &= ~0x20u;
-            if (value & 0x200u) m->dpc_regs[3] |= 0x20u;
-            if (value & 0x400u) m->dpc_regs[3] &= ~0x10u;
-            if (value & 0x800u) m->dpc_regs[3] |= 0x10u;
+            if (value & 0x40u) m->dpc_regs[7] = 0;
+            if (value & 0x80u) m->dpc_regs[6] = 0;
+            if (value & 0x100u) m->dpc_regs[5] = 0;
+            if (value & 0x200u) m->dpc_regs[4] = 0;
             if (value & 0x1000u) n64_machine_clear_interrupt(m, N64_MI_INTR_DP);
             return true;
         default:
@@ -657,8 +753,13 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
         return false;
     memset(machine, 0, sizeof(*machine));
     machine->rdram = calloc(1, N64_RDRAM_BASE_SIZE);
-    if (!machine->rdram)
+    machine->rdp_command_buffer = calloc(0x10000u, sizeof(uint32_t));
+    if (!machine->rdram || !machine->rdp_command_buffer) {
+        free(machine->rdram);
+        free(machine->rdp_command_buffer);
+        memset(machine, 0, sizeof(*machine));
         return false;
+    }
     machine->rdram_size = N64_RDRAM_BASE_SIZE;
     machine->rdram_present_mask=0x03u;
     for(unsigned i=0;i<4;i++) {
@@ -671,6 +772,7 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
     machine->pif_boot_state=N64_PIF_BOOT_RESET;
     machine->pif_ram[63]=0;
     machine->mi_mode = 0x0080u;
+    machine->dpc_ready = true;
     machine->sp_regs[4] = 0x01u; /* SP starts halted until the CPU submits a task. */
     machine->vi_regs[6] = 524u; /* NTSC vertical sync: 525 lines */
     machine->pi_regs[5] = 0x0fu;
@@ -684,6 +786,7 @@ void n64_machine_destroy(N64Machine *machine)
 {
     if (!machine) return;
     free(machine->rdram);
+    free(machine->rdp_command_buffer);
     memset(machine, 0, sizeof(*machine));
 }
 

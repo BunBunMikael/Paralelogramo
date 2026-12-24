@@ -199,6 +199,16 @@ static bool execute_one(N64Machine *machine)
                     (void)rsp_dma(machine, true, machine->sp_regs[2]);
                 else if (rd == RSP::CP0_REGISTER_DMA_WRITE_LENGTH)
                     (void)rsp_dma(machine, false, machine->sp_regs[3]);
+                else if (rd == RSP::CP0_REGISTER_CMD_START) {
+                    machine->dpc_start_valid = false;
+                    machine->dpc_end_valid = false;
+                } else if (rd == RSP::CP0_REGISTER_CMD_END) {
+                    machine->dpc_end_valid = true;
+                    n64_machine_rdp_flush(machine);
+                } else if (rd == RSP::CP0_REGISTER_CMD_STATUS &&
+                           !(machine->dpc_regs[3] & 0x02u)) {
+                    n64_machine_rdp_flush(machine);
+                }
             }
             break;
         case 0x12:

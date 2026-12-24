@@ -98,3 +98,8 @@ This is a source pin, not yet a linked component. The current upstream CMake tar
 ## RSP task handoff
 
 The machine models the SP PC register at `0x04080000` and records task submission when the CPU clears SP HALT. The pinned ParaLLEl-RSP vector and memory-operation implementations are now compiled directly, while a Horizon-safe scalar execution loop dispatches their instruction handlers without GNU Lightning, dynamic shared-library compilation, or runtime code generation. SP/DP register pointers, local-memory synchronization, DMA, task execution, and SP interrupt completion are connected. RDP command execution remains a separate integration step. The VR4300 frontend loop and this handoff are present, but there is no game rendering or audio output.
+
+
+## DPC command collection
+
+The machine now models DPC START/END/CURRENT/STATUS, RDRAM versus XBUS source selection, start-valid tracking, partial-command retention, and the pinned RDP command-length table. Complete command packets are collected from RDRAM or shared SP DMEM/IMEM; SyncFull currently raises MI DP immediately. `rdp_commands_processed` records accepted command packets. This is the command-processor boundary only: no ParaLLEl-RDP `CommandProcessor` is linked yet, so commands are not rasterized and SyncFull does not yet wait on a GPU timeline.

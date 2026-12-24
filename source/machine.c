@@ -842,7 +842,7 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
                       country == 'P' || country == 'S' || country == 'H' ||
                       country == 'L' || country == 'M' || country == 'N' ||
                       country == 'R' || country == 'C';
-    machine->vi_cycles_per_line = pal_timing ? 6000u : 5952u;
+    machine->vi_cycles_per_line = pal_timing ? 6000u : 5960u;
     machine->pif_boot_state=N64_PIF_BOOT_RESET;
     machine->pif_ram[63]=0;
     machine->mi_mode = 0x0080u;
@@ -889,7 +889,7 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
     if (!machine || !cycles)
         return;
 
-    const uint32_t cycles_per_line = machine->vi_cycles_per_line ? machine->vi_cycles_per_line : 5952u;
+    const uint32_t cycles_per_line = machine->vi_cycles_per_line ? machine->vi_cycles_per_line : 5960u;
     while (cycles) {
         uint32_t step = cycles;
         uint32_t vi_remaining = cycles_per_line - machine->vi_cycle_accumulator;

@@ -192,7 +192,7 @@ static void test_vi_and_ai_timing(void)
     assert(n64_machine_init(&machine, &rom));
 
     assert(n64_bus_write32(&machine, 0x0440000cu, 4u)); /* VI_INTR half-line */
-    n64_machine_advance_cycles(&machine, 2u * 5952u);
+    n64_machine_advance_cycles(&machine, 2u * 5960u);
     assert(machine.mi_intr & N64_MI_INTR_VI);
 
     n64_machine_clear_interrupt(&machine, N64_MI_INTR_VI);

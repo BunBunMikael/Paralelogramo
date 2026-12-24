@@ -25,11 +25,9 @@ The initial frontend will stay minimal:
 
 ParaLLEl-RDP is the N64 Reality Display Processor implementation. ParaLLEl-RSP is a Reality Signal Processor implementation; neither is the N64's main VR4300 CPU core. A complete emulator still needs the main CPU, memory/bus, audio, input/peripheral handling, timing, and save-memory behavior.
 
-The standalone ParaLLEl-RDP codebase is the preferred graphics starting point. Its Vulkan requirement now has a credible native-Horizon route: [Mesa Switch](https://github.com/danfromtico/mesa-switch) provides a loaderless NVK Vulkan driver for the Tegra X1, linked statically into the homebrew executable. The separate [NXVK project](https://github.com/PalindromicBreadLoaf/nxvk) documents Vulkan 1.4 support and lists the 8-bit/16-bit storage extensions ParaLLEl-RDP requires.
+The standalone ParaLLEl-RDP codebase is the preferred graphics starting point. Its Vulkan backend is a major Horizon OS integration task. We will evaluate the renderer and its required Vulkan features directly against the Switch platform, without depending on an existing Switch emulator frontend or importing another project's frontend stack.
 
-One important extension difference is already accounted for in ParaLLEl-RDP itself: NXVK's published extension list does not include `VK_EXT_external_memory_host`, but the RDP implementation detects that absence and falls back to a slower staging-buffer path. That is a performance concern to measure on Switch, not an automatic blocker. The exact RDP code path still needs a Switch build and on-device validation.
-
-Ares is being evaluated as a possible source of the complete N64 machine implementation (VR4300 CPU, RSP, memory and peripherals) because its N64 core already integrates ParaLLEl-RDP. This is not a Mupen64Plus dependency. The choice of whether to use Ares's own RSP implementation or separately integrate ParaLLEl-RSP remains open until the component boundaries and licensing are checked.
+ParaLLEl-RSP will be evaluated as the N64 Reality Signal Processor implementation. A separate main VR4300 CPU core and the remaining N64 machine components are still required. Their source and integration boundaries will be selected specifically for this project; no existing Switch emulator frontend is being used as the base.
 
 No emulation component is claimed to be Switch-compatible until it has been integrated and built for the Horizon target.
 

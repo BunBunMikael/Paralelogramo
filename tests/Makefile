@@ -10,10 +10,10 @@ RSP_CPPFLAGS := -I../third_party/parallel-rsp -I../third_party/parallel-rsp/arch
 .PHONY: all test clean
 all: test_core test_rsp
 
-test_core: test_core.c ../source/rom.c ../source/machine.c ../source/cpu.c
+test_core: test_core.c ../source/rom.c ../source/machine.c ../source/cpu.c rdp_vulkan_stubs.c rsp_stubs.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) $^ $(LDLIBS) -o $@
 
-test_rsp: test_rsp.cpp $(RSP_CPP) machine_test.o
+test_rsp: test_rsp.cpp $(RSP_CPP) machine_test.o rdp_vulkan_stubs.c
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) $(RSP_CPPFLAGS) $^ $(LDLIBS) -o $@
 
 machine_test.o: ../source/machine.c

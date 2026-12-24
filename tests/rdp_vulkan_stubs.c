@@ -1,0 +1,26 @@
+#include "../source/rdp_vulkan.h"
+
+void *n64_rdp_vulkan_create(void *rdram, size_t size)
+{
+    (void)rdram; (void)size;
+    return 0;
+}
+void n64_rdp_vulkan_destroy(void *backend) { (void)backend; }
+void n64_rdp_vulkan_enqueue(void *backend, unsigned words, const uint32_t *data)
+{
+    (void)backend; (void)words; (void)data;
+}
+void n64_rdp_vulkan_sync_full(void *backend) { (void)backend; }
+void n64_rdp_vulkan_set_vi_register(void *backend, unsigned index, uint32_t value)
+{
+    (void)backend; (void)index; (void)value;
+}
+void n64_rdp_vulkan_begin_frame(void *backend) { (void)backend; }
+const uint8_t *n64_rdp_vulkan_scanout(void *backend, int field, unsigned *width, unsigned *height)
+{
+    (void)backend; (void)field;
+    if (width) *width = 0;
+    if (height) *height = 0;
+    return 0;
+}
+const char *n64_rdp_vulkan_error(void *backend) { (void)backend; return 0; }

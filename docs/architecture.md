@@ -1,0 +1,91 @@
+# Emulator architecture and integration plan
+
+This document records the intended boundaries for a native Horizon application. It is a project plan, not a claim that any emulator subsystem is already integrated.
+
+## Application layers
+
+```
+Switch application
+  ├── Minimal SD browser
+  ├── Runtime / input / audio / video platform layer
+  └── N64 machine
+        ├── VR4300 main CPU
+        ├── RDRAM and physical bus
+        ├── RCP register and interrupt model
+        │     ├── RSP execution
+        │     ├── RDP command processing and rasterization
+        │     ├── VI scanout
+        │     ├── AI audio DMA
+        │     ├── PI cartridge DMA
+        │     ├── SI controller/PIF transfers
+        │     └── MI interrupt aggregation
+        ├── PIF / boot / CIC behavior
+        └── cartridge and save-memory devices
+```
+
+The frontend should know only how to browse, select a ROM, enter the emulation state, and return when the core stops. It should not own CPU, RSP, RDP, or save-state logic.
+
+## Graphics: ParaLLEl-RDP
+
+Use the standalone ParaLLEl-RDP codebase as the starting point. First attempt its upstream Vulkan implementation, then validate the required Vulkan version, storage features, shader behavior, synchronization, and memory-import path on Horizon.
+
+Deko3D is retained as a possible native backend if the Vulkan path is not viable. Do not start a Deko3D rewrite before establishing the actual blocker and estimating the porting boundary. The RDP command processor and renderer interface should be kept isolated from the application frontend so a backend change does not affect ROM browsing or the machine scheduler.
+
+Upstream: https://github.com/Themaister/parallel-rdp-standalone
+
+## RSP: ParaLLEl-RSP
+
+Evaluate the ParaLLEl-RSP implementation separately from the RDP. It is a programmable signal processor, not the VR4300 CPU. The implementation's JIT and host-specific paths must be audited for AArch64/Horizon; a software interpreter or portable execution path is preferable to bringing in an unnecessary JIT dependency on the first pass.
+
+The published Parallel-RSP project describes MIT or LGPLv3 licensing options; the GNU Lightning component has separate GPLv3/LGPLv3 terms if statically linked. Choose the MIT option where the actual source and configuration permit it, and do not include Lightning unless it is needed and its licensing/build implications are resolved.
+
+Reference: https://github.com/libretro/parallel-rsp
+
+## Main CPU: VR4300
+
+A separate VR4300 implementation is required. CEN64 is a candidate for code-level evaluation, not an adopted dependency:
+
+- It is an independent cycle-accurate N64 emulator with a C VR4300 implementation.
+- Its repository is BSD-3-Clause licensed.
+- Its CPU interface accepts a CEN64 bus-controller object, so it is not a drop-in CPU library. Its surrounding bus and platform assumptions would need to be separated.
+- Its current top-level build also expects desktop graphics/audio dependencies and its architecture selection does not establish native AArch64 Horizon support.
+
+Reference: https://github.com/n64dev/cen64
+
+The next CPU-core task is to inspect the VR4300 execution, CP0/CP1, TLB, cache, exception, and bus access code as a unit. Do not copy isolated opcode handlers without preserving their timing and memory semantics. The decision should be based on whether the CPU can be cleanly decoupled from the CEN64 machine bus and compiled by devkitA64.
+
+## Machine bus and scheduler
+
+The CPU, RSP, and RDP must share one physical memory model and a coordinated event timeline. The CPU must not call the renderer as if it were a simple framebuffer API: it writes RCP registers and memory, while the RSP/RDP consume commands and raise interrupts asynchronously.
+
+The machine layer will own:
+
+- 4 MiB base RDRAM, with Expansion Pak support as a later requirement.
+- Physical address decoding and memory-mapped register access.
+- RCP interrupt aggregation and CPU interrupt delivery.
+- Device event scheduling and synchronization between CPU, RSP, RDP, VI, and AI.
+- Cartridge ROM mapping, PIF/boot behavior, and save-device selection.
+
+The first milestone should boot a known homebrew/test ROM and validate CPU execution, memory access, and interrupts before attempting commercial-game compatibility.
+
+## Remaining devices
+
+- **VI:** display timing, framebuffer selection, and presentation to the Switch display.
+- **AI:** audio DMA queue and sample-rate conversion into libnx audio output.
+- **PI:** cartridge ROM DMA and later disk/transfer peripherals if required.
+- **SI/PIF:** controller polling, serial transfers, boot protocol, and CIC behavior.
+- **Save devices:** EEPROM 4K/16K, SRAM, and FlashRAM, selected per cartridge.
+
+These should be modeled behind the machine bus instead of implemented as ad-hoc callbacks in the frontend.
+
+## Test strategy
+
+1. Keep the devkitA64 NRO build green on every commit.
+2. Add host-side tests for pure components where possible (ROM byte-order normalization, address decoding, save-device serialization, and instruction helpers).
+3. Add public N64 CPU/RSP conformance ROMs before commercial-game testing.
+4. Test RDP conformance independently of full game boot.
+5. Add end-to-end boot tests with a small homebrew ROM before expanding compatibility.
+
+## Current implementation boundary
+
+The current code implements only the libnx application shell and SD browser. It does not yet implement the VR4300, RDRAM, RCP, RSP, RDP integration, audio, boot process, or save devices.

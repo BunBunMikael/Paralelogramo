@@ -30,7 +30,7 @@ static bool make_child_path(char *out, size_t out_size,
 {
     int written = snprintf(out, out_size, "%s%s%s",
                            parent,
-                           strcmp(parent, "/") == 0 ? "" : "/",
+                           (strcmp(parent, "sdmc:/") == 0 || strcmp(parent, "/") == 0) ? "" : "/",
                            name);
     return written >= 0 && (size_t)written < out_size;
 }
@@ -115,7 +115,7 @@ bool browser_enter_selected(Browser *browser)
 
 bool browser_go_parent(Browser *browser)
 {
-    if (!browser || strcmp(browser->path, "/") == 0)
+    if (!browser || (strcmp(browser->path, "sdmc:/") == 0 || strcmp(browser->path, "/") == 0))
         return false;
 
     char *slash = strrchr(browser->path, '/');

@@ -1,8 +1,11 @@
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 #include <switch.h>
 
 #include "browser.h"
+#include "machine.h"
+#include "rom.h"
 
 #define LIST_ROWS 18
 
@@ -10,7 +13,7 @@ static void draw_browser(const Browser *browser, const char *message)
 {
     consoleClear();
     printf("Paralelogramo - Nintendo 64 for Switch\n");
-    printf("SD: %s\\n", strncmp(browser->path, "sdmc:", 5) == 0 ? browser->path + 5 : browser->path);
+    printf("SD: %s\n", strncmp(browser->path, "sdmc:", 5) == 0 ? browser->path + 5 : browser->path);
     printf("------------------------------------------------------------\n");
 
     if (browser->count == 0) {
@@ -35,7 +38,29 @@ static void draw_browser(const Browser *browser, const char *message)
         printf("Directory limit reached (%d entries).\n", BROWSER_MAX_ENTRIES);
     if (message && message[0])
         printf("%s\n", message);
-    printf("\nD-Pad: move   A: open/select   B: parent   X: refresh   +: exit\n");
+    printf("\nD-Pad: move   A: open/load   B: parent   X: refresh   +: exit\n");
+}
+
+static void draw_rom_info(const RomImage *rom, const char *message)
+{
+    consoleClear();
+    printf("Paralelogramo - ROM loaded\n");
+    printf("------------------------------------------------------------\n");
+    printf("Title:       %.20s\n", rom->title);
+    printf("ROM size:    %zu bytes (%.2f MiB)\n",
+           rom->size, (double)rom->size / (1024.0 * 1024.0));
+    printf("Byte order:  %s\n", rom_byte_order_name(rom->source_order));
+    printf("Cart ID:     %c%c\n",
+           (rom->cartridge_id >> 8) & 0xff,
+           rom->cartridge_id & 0xff);
+    printf("Country:     0x%02X\n", rom->country_code);
+    printf("Path:        %s\n", rom->path);
+    printf("\nThe ROM is normalized to canonical big-endian order.\n");
+    printf("The machine currently provides base RDRAM and cartridge reads.\n");
+    printf("VR4300 execution and RCP devices are not integrated yet.\n");
+    if (message && message[0])
+        printf("\n%s\n", message);
+    printf("\nB: unload ROM and return to browser   +: exit\n");
 }
 
 static void move_selection(Browser *browser, int direction)
@@ -67,7 +92,10 @@ int main(int argc, char *argv[])
 
     Result mount_result = fsdevMountSdmc();
     Browser browser;
-    char message[160] = "";
+    RomImage rom = {0};
+    N64Machine machine = {0};
+    bool rom_loaded = false;
+    char message[192] = "";
 
     if (R_FAILED(mount_result)) {
         snprintf(message, sizeof(message),
@@ -81,7 +109,10 @@ int main(int argc, char *argv[])
     }
 
     while (appletMainLoop()) {
-        draw_browser(&browser, message);
+        if (rom_loaded)
+            draw_rom_info(&rom, message);
+        else
+            draw_browser(&browser, message);
         consoleUpdate(NULL);
         message[0] = '\0';
 
@@ -90,6 +121,15 @@ int main(int argc, char *argv[])
 
         if (down & HidNpadButton_Plus)
             break;
+
+        if (rom_loaded) {
+            if (down & HidNpadButton_B) {
+                n64_machine_destroy(&machine);
+                rom_unload(&rom);
+                rom_loaded = false;
+            }
+            continue;
+        }
 
         if (down & HidNpadButton_Up)
             move_selection(&browser, -1);
@@ -114,15 +154,30 @@ int main(int argc, char *argv[])
                 if (!browser_enter_selected(&browser))
                     snprintf(message, sizeof(message), "Could not open directory.");
             } else if (entry->is_rom) {
-                snprintf(message, sizeof(message),
-                         "ROM selected: %s (emulation core not integrated yet).",
-                         entry->name);
+                char path[BROWSER_PATH_MAX];
+                int written = snprintf(path, sizeof(path), "%s%s%s",
+                                       browser.path,
+                                       strcmp(browser.path, "sdmc:/") == 0 ? "" : "/",
+                                       entry->name);
+                if (written < 0 || (size_t)written >= sizeof(path)) {
+                    snprintf(message, sizeof(message), "ROM path is too long.");
+                } else if (!rom_load(&rom, path)) {
+                    snprintf(message, sizeof(message),
+                             "Could not load this ROM. Check its header and file size.");
+                } else if (!n64_machine_init(&machine, &rom)) {
+                    rom_unload(&rom);
+                    snprintf(message, sizeof(message), "Could not allocate N64 base RDRAM.");
+                } else {
+                    rom_loaded = true;
+                }
             } else {
                 snprintf(message, sizeof(message), "Not an N64 ROM: %s", entry->name);
             }
         }
     }
 
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
     fsdevUnmountDevice("sdmc");
     consoleExit(NULL);
     return 0;

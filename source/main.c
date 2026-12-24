@@ -24,7 +24,7 @@ static void draw_vulkan_status(void)
 }
 
 
-#define LIST_ROWS 18
+#define LIST_ROWS 12
 
 static void draw_browser(const Browser *browser, const char *message)
 {

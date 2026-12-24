@@ -273,7 +273,12 @@ static void test_vr4300_tlb_translation(void)
     assert(n64_bus_write32(&machine, 0x1000u, 0xdecafbadU));
     const uint32_t program[] = {
         enc_i(0x0f,0,8,0x0040), /* lui t0, 0x0040 */
-        enc_i(0x23,8,9,0)       /* lw t1, 0(t0) */
+        enc_i(0x0d,0,9,0x0047), /* ori t1, zero, PFN 1 + G/V/D */
+        (0x10u<<26)|(4u<<21)|(9u<<16)|(2u<<11),  /* mtc0 t1, EntryLo0 */
+        (0x10u<<26)|(4u<<21)|(9u<<16)|(3u<<11),  /* mtc0 t1, EntryLo1 */
+        (0x10u<<26)|(4u<<21)|(8u<<16)|(10u<<11), /* mtc0 t0, EntryHi */
+        0x42000002u, /* tlbwi */
+        enc_i(0x23,8,10,0) /* lw t2, 0(t0) */
     };
     for (unsigned i=0;i<sizeof(program)/sizeof(program[0]);i++)
         assert(n64_bus_write32(&machine,0x100u+i*4u,program[i]));
@@ -282,12 +287,9 @@ static void test_vr4300_tlb_translation(void)
     n64_cpu_reset(&cpu);
     cpu.pc=0xffffffff80000100ull;
     cpu.next_pc=cpu.pc+4;
-    cpu.tlb[0].entry_hi=0x00400000u;
-    cpu.tlb[0].entry_lo0=(1u<<6)|7u; /* PFN 1, global, valid, dirty */
-    cpu.tlb[0].entry_lo1=(1u<<6)|7u;
-    n64_cpu_run(&cpu,&machine,2);
+    n64_cpu_run(&cpu,&machine,7);
     assert(cpu.gpr[8]==0x00400000u);
-    assert(cpu.gpr[9]==0xffffffffdecafbadull);
+    assert(cpu.gpr[10]==0xffffffffdecafbadull);
 
     n64_machine_destroy(&machine);
     rom_unload(&rom);

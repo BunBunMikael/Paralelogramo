@@ -471,6 +471,17 @@ static void test_pif_controller_read(void)
     assert(n64_bus_read32(&machine, 0x600u, &word));
     assert(word == 0x8123f422u);
 
+    /* The CPU can also submit a command by writing PIF RAM directly. */
+    assert(n64_bus_write32(&machine, 0x1fc007c0u, 0x01040100u));
+    assert(n64_bus_write32(&machine, 0x1fc007c4u, 0u));
+    assert(n64_bus_write32(&machine, 0x1fc007fcu, 1u));
+    assert(!machine.joy_skip[0]);
+    assert(machine.joy_address[0] == 0u);
+    assert(n64_bus_write32(&machine, 0x04800000u, 0x700u));
+    assert(n64_bus_write32(&machine, 0x04800004u, 0x1fc007c0u));
+    assert(n64_bus_read32(&machine, 0x700u, &word));
+    assert(word == 0x8123f422u);
+
     n64_machine_destroy(&machine);
     rom_unload(&rom);
     unlink(path);

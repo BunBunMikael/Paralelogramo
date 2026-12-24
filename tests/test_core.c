@@ -102,6 +102,19 @@ static void test_machine_bus(void)
     assert(n64_bus_read32(&machine, 0xb0000000u, &word));
     assert(word == 0x80371240u);
     assert(!n64_bus_write8(&machine, N64_CART_ROM_BASE, 0));
+    uint32_t mi_value = 0;
+    assert(n64_bus_read32(&machine, 0x04300000u, &mi_value));
+    assert(mi_value == 0x00000080u);
+    assert(n64_bus_read32(&machine, 0x04300004u, &mi_value));
+    assert(mi_value == 0x01010101u);
+    assert(n64_bus_write32(&machine, 0x0430000cu, 0x00000002u));
+    n64_machine_raise_interrupt(&machine, N64_MI_INTR_SP);
+    assert(n64_bus_read32(&machine, 0x04300008u, &mi_value));
+    assert(mi_value == N64_MI_INTR_SP);
+    assert(n64_machine_cpu_interrupt_pending(&machine));
+    assert(n64_bus_write32(&machine, 0x0430000cu, 0x00000001u));
+    assert(!n64_machine_cpu_interrupt_pending(&machine));
+    n64_machine_clear_interrupt(&machine, N64_MI_INTR_SP);
 
     n64_machine_destroy(&machine);
     rom_unload(&rom);

@@ -49,7 +49,6 @@ jobs:
           make clean
           make -j"$(nproc)"
           test -s paralelogramo.nro
-          file paralelogramo.nro
           ls -lh paralelogramo.nro
 
       - name: Upload NRO

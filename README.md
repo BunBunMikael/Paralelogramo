@@ -6,7 +6,7 @@ This repository is intended to become a standalone Switch application. It is **n
 
 ## Current status
 
-The project currently has a native Switch application shell, a minimal SD-card browser, a ROM loader, and the first N64 machine-memory layer. The browser navigates directories, sorts entries alphabetically, and identifies `.z64`, `.n64`, and `.v64` ROMs. Selecting a ROM loads it, validates its header, normalizes its byte order to canonical big-endian, and initializes base RDRAM plus read-only cartridge ROM mapping. VR4300 execution and the RCP devices are not integrated yet.
+The project currently has a native Switch application shell, a minimal SD-card browser, a ROM loader, and the first N64 machine-memory layer. The browser navigates directories, sorts entries alphabetically, and identifies `.z64`, `.n64`, and `.v64` ROMs. Selecting a ROM loads it, validates its header, normalizes its byte order to canonical big-endian, and initializes base RDRAM plus read-only cartridge ROM mapping. VR4300 execution and most RCP devices are not integrated yet.
 
 The Switch NRO workflow is manual-only to avoid spending build time on every development commit. Run it from the Actions tab when a substantial milestone is ready; it builds `paralelogramo.nro` in the `devkitpro/devkita64` container and uploads the `Paralelogramo-NRO` artifact.
 
@@ -25,7 +25,7 @@ The frontend is deliberately minimal:
 
 Current controls: D-pad to move, A to open a directory or load a ROM, B to go to the parent directory (or unload a loaded ROM and return), X to refresh, and + to exit. The ROM information screen shows the detected title, size, country code, cartridge ID, and source byte order. It explicitly reports that CPU/RCP execution is not integrated.
 
-The browser uses libnx's SD filesystem mount and standard directory/stat APIs. It has a bounded in-memory listing to keep frontend memory use predictable. ROM loading currently accepts files up to 64 MiB and requires a valid N64 magic header and 4-byte-aligned image size. The machine layer currently allocates 4 MiB of RDRAM and provides big-endian bus access to RDRAM and cartridge ROM; Most MMIO devices, boot firmware, and CPU execution remain future work. The initial MI block implements mode/version/interrupt/mask registers and the RCP interrupt-mask aggregation used to signal the CPU interrupt line once the CPU is connected.
+The browser uses libnx's SD filesystem mount and standard directory/stat APIs. It has a bounded in-memory listing to keep frontend memory use predictable. ROM loading currently accepts files up to 64 MiB and requires a valid N64 magic header and 4-byte-aligned image size. The machine layer currently allocates 4 MiB of RDRAM and provides big-endian bus access to RDRAM and cartridge ROM. The initial MI block implements mode/version/interrupt/mask registers and RCP interrupt-mask aggregation. Most other MMIO devices, boot firmware, and CPU execution remain future work. 
 
 ## Emulator architecture
 
@@ -36,6 +36,10 @@ The standalone ParaLLEl-RDP codebase is the preferred graphics starting point. W
 ParaLLEl-RSP will be evaluated as the N64 Reality Signal Processor implementation. A separate main VR4300 CPU core and the remaining N64 machine components are still required. Their source and integration boundaries will be selected specifically for this project; no existing Switch emulator frontend is being used as the base.
 
 No emulation component is claimed to be Switch-compatible until it has been integrated and built for the Horizon target.
+
+## Host-side tests
+
+Portable host tests cover ROM byte-order normalization, RDRAM/cartridge bus access, and MI interrupt-mask behavior. Run them with `make -C tests test` on a development host. They have been added but have not yet been run.
 
 ## Build
 

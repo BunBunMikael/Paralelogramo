@@ -132,9 +132,10 @@ static bool ai_enqueue(N64Machine *m, uint32_t length)
     m->ai_dma[tail].address = m->ai_regs[0] & 0x00fffff8u;
     m->ai_dma[tail].length = length & 0x0003fff8u;
     m->ai_dma[tail].cycles_remaining = 0;
-    if (m->ai_dma_count == 0)
-        ai_begin_head(m);
+    bool start_now = m->ai_dma_count == 0;
     m->ai_dma_count++;
+    if (start_now)
+        ai_begin_head(m);
     return true;
 }
 

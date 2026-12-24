@@ -410,8 +410,8 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         break;
     case 0x02: c->delay_slot=true; c->branch_pc=old_pc; c->next_pc=(c->pc&0xfffffffff0000000ull)|((uint64_t)(ins&0x03ffffffu)<<2); break;
     case 0x03: c->gpr[31]=c->next_pc; c->delay_slot=true; c->branch_pc=old_pc; c->next_pc=(c->pc&0xfffffffff0000000ull)|((uint64_t)(ins&0x03ffffffu)<<2); break;
-    case 0x04: c->delay_slot=true; c->branch_pc=old_pc; if ((int32_t)a==(int32_t)b) c->next_pc=c->pc+(simm<<2); break;
-    case 0x05: c->delay_slot=true; c->branch_pc=old_pc; if ((int32_t)a!=(int32_t)b) c->next_pc=c->pc+(simm<<2); break;
+    case 0x04: c->delay_slot=true; c->branch_pc=old_pc; if ((int32_t)a==(int32_t)b) c->next_pc=branch_target(c->pc,simm); break;
+    case 0x05: c->delay_slot=true; c->branch_pc=old_pc; if (a!=b) c->next_pc=branch_target(c->pc,simm); break;
     case 0x06: c->delay_slot=true; c->branch_pc=old_pc; if ((int64_t)a<=0) c->next_pc=c->pc+(simm<<2); break;
     case 0x07: c->delay_slot=true; c->branch_pc=old_pc; if ((int64_t)a>0) c->next_pc=c->pc+(simm<<2); break;
     case 0x08: { int32_t z; if (__builtin_add_overflow((int32_t)a,(int32_t)simm,&z)) {take_exception=true;exc=12;} else {result=sx32(z);write_rt=true;} break; }

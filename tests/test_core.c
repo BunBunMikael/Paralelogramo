@@ -460,6 +460,41 @@ static void test_vr4300_cop1_arithmetic(void)
     unlink(path);
 }
 
+static void test_vr4300_64bit_branch_comparisons(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    const uint32_t program[] = {
+        enc_i(0x04, 8, 9, 2),       /* BEQ must compare the full 64-bit GPRs. */
+        enc_i(0x09, 0, 10, 1),      /* delay slot */
+        enc_i(0x09, 0, 11, 2),      /* fall-through */
+        enc_i(0x09, 0, 12, 3)       /* taken target */
+    };
+    for (unsigned i = 0; i < 4; i++)
+        assert(n64_bus_write32(&machine, 0x100u + i * 4u, program[i]));
+
+    N64Cpu cpu;
+    n64_cpu_reset(&cpu);
+    cpu.pc = 0xffffffff80000100ull;
+    cpu.next_pc = cpu.pc + 4u;
+    cpu.gpr[8] = 0x00000000ffffffffull;
+    cpu.gpr[9] = 0xffffffffffffffffull;
+    n64_cpu_run(&cpu, &machine, 3u);
+    assert(cpu.gpr[10] == 1u);
+    assert(cpu.gpr[11] == 2u);
+    assert(cpu.gpr[12] == 0u);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_vr4300_delay_slot_exception(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -875,6 +910,7 @@ int main(void)
     test_sp_and_si_dma();
     test_vi_and_ai_timing();
     test_vr4300_integer_execution();
+    test_vr4300_64bit_branch_comparisons();
     test_vr4300_delay_slot_exception();
     test_vr4300_64bit_arithmetic_and_lld_scd();
     test_vr4300_ll_sc_exact_address_reservation();

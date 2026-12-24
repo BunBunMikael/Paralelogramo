@@ -9,7 +9,7 @@ The first NRO intended for actual game testing is a functional integration miles
 
 ## Required for the first test build
 
-- [ ] **VR4300:** complete ares-derived CPU behavior needed for boot and game execution: integer ISA, CP0, TLB, caches, precise exceptions/branch-delay behavior, full COP1/FPU arithmetic and conversion semantics, and interrupt handling. Current progress includes partial integer execution, basic TLB operations, BD/EPC exception tracking, and initial COP1 transfers only.
+- [ ] **VR4300:** complete ares-derived CPU behavior needed for boot and game execution: integer ISA, CP0, TLB, caches, precise exceptions/branch-delay behavior, full COP1/FPU arithmetic and conversion semantics, and interrupt handling. Current progress includes partial integer execution, basic TLB operations, BD/EPC exception tracking, and initial COP1 transfers and Status.FR-aware FPR pair mapping only.
 - [x] **Boot path (HLE foundation):** header entry-point handoff, first cartridge code block copy, initial CPU boot registers, common IPL3 CRC-based CIC identification, and CIC-6105 PIF challenge transform are implemented. This bypasses original PIF ROM/IPL3 execution and checksum validation; unknown CICs use a 6102-style fallback. It is not yet frontend-integrated or build-verified.
 - [ ] **RSP:** integrate ParaLLEl-RSP with the N64 SP state, DMEM/IMEM, DMA, CP0 register callbacks, interrupt/break behavior and a Switch-compatible execution-memory strategy.
 - [ ] **RDP:** integrate the pinned ParaLLEl-RDP command processor; DPC RDRAM/XBUS collection, partial command retention, command ordering, SyncFull timeline/DP interrupt, and VI register feed.

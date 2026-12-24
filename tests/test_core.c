@@ -284,6 +284,33 @@ static void test_vr4300_cop1_register_transfers(void)
 }
 
 
+static void test_vr4300_cop1_fr0_pairing(void)
+{
+    uint8_t bytes[0x80] = {0x80,0x37,0x12,0x40};
+    char path[64]; write_temp_rom(bytes,sizeof(bytes),path);
+    RomImage rom={0}; assert(rom_load(&rom,path));
+    N64Machine machine={0}; assert(n64_machine_init(&machine,&rom));
+    const uint32_t program[] = {
+        enc_i(0x09,0,8,0x1234),
+        (0x11u<<26)|(4u<<21)|(8u<<16)|(3u<<11), /* mtc1 t0,f3 */
+        (0x11u<<26)|(0u<<21)|(9u<<16)|(3u<<11), /* mfc1 t1,f3 */
+        (0x11u<<26)|(5u<<21)|(8u<<16)|(5u<<11), /* dmtc1 t0,f5 */
+        (0x11u<<26)|(1u<<21)|(10u<<16)|(5u<<11) /* dmfc1 t2,f5 */
+    };
+    for(unsigned i=0;i<5;i++) assert(n64_bus_write32(&machine,0x100u+i*4u,program[i]));
+    N64Cpu cpu; n64_cpu_reset(&cpu);
+    cpu.cp0[12] |= 1ull<<29;
+    cpu.cp0[12] &= ~(1ull<<26); /* FR=0: odd single maps to high word of even pair. */
+    cpu.pc=0xffffffff80000100ull; cpu.next_pc=cpu.pc+4u;
+    n64_cpu_run(&cpu,&machine,5);
+    assert(cpu.fpr[2]==0x0000123400000000ull);
+    assert(cpu.gpr[9]==0x1234u);
+    assert(cpu.fpr[4]==0x00001234ull); /* DMTC1 f5 aliases even pair f4. */
+    assert(cpu.gpr[10]==0x00001234ull);
+    n64_machine_destroy(&machine); rom_unload(&rom); unlink(path);
+}
+
+
 static void test_vr4300_delay_slot_exception(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -554,6 +581,7 @@ int main(void)
     test_vr4300_integer_execution();
     test_vr4300_delay_slot_exception();
     test_vr4300_cop1_register_transfers();
+    test_vr4300_cop1_fr0_pairing();
     test_vr4300_tlb_translation();
     test_vr4300_unaligned_word_access();
     test_ri_registers();

@@ -26,6 +26,36 @@ static uint64_t sx32(uint32_t v) { return (uint64_t)(int64_t)(int32_t)v; }
 static uint64_t sx16(uint16_t v) { return (uint64_t)(int64_t)(int16_t)v; }
 static uint64_t sx8(uint8_t v) { return (uint64_t)(int64_t)(int8_t)v; }
 
+/* The R4300 exposes two FPR layouts selected by Status.FR. In FR=0,
+ * single-precision registers are the low/high words of an even FPR pair,
+ * while double-precision values occupy the even register pair. */
+static bool fpu_fr(const N64Cpu *c) { return (c->cp0[CP0_STATUS] & (1ull << 26)) != 0; }
+static uint32_t fpr_read32(const N64Cpu *c, unsigned index)
+{
+    if (fpu_fr(c)) return (uint32_t)c->fpr[index];
+    uint64_t pair = c->fpr[index & ~1u];
+    return (uint32_t)(pair >> ((index & 1u) ? 32u : 0u));
+}
+static void fpr_write32(N64Cpu *c, unsigned index, uint32_t value)
+{
+    if (fpu_fr(c)) {
+        c->fpr[index] = (c->fpr[index] & 0xffffffff00000000ull) | value;
+    } else {
+        unsigned even = index & ~1u;
+        unsigned shift = (index & 1u) ? 32u : 0u;
+        uint64_t mask = 0xffffffffull << shift;
+        c->fpr[even] = (c->fpr[even] & ~mask) | ((uint64_t)value << shift);
+    }
+}
+static uint64_t fpr_read64(const N64Cpu *c, unsigned index)
+{
+    return c->fpr[fpu_fr(c) ? index : (index & ~1u)];
+}
+static void fpr_write64(N64Cpu *c, unsigned index, uint64_t value)
+{
+    c->fpr[fpu_fr(c) ? index : (index & ~1u)] = value;
+}
+
 static void exception(N64Cpu *c, unsigned code, uint64_t bad, bool in_delay_slot, uint64_t branch_pc)
 {
     if (code >= 1u && code <= 5u) {
@@ -255,11 +285,11 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
             c->cp0[CP0_CAUSE]=(c->cp0[CP0_CAUSE]&~(3ull<<28))|(1ull<<28);
             break;
         }
-        if (rs==0) { result=sx32((uint32_t)c->fpr[rd]); write_rt=true; }
-        else if (rs==1) { result=c->fpr[rd]; write_rt=true; }
+        if (rs==0) { result=sx32(fpr_read32(c,rd)); write_rt=true; }
+        else if (rs==1) { result=fpr_read64(c,rd); write_rt=true; }
         else if (rs==2) { result=rd==31u?c->fcr31:0u; write_rt=true; }
-        else if (rs==4) c->fpr[rd]=(c->fpr[rd]&0xffffffff00000000ull)|(uint32_t)b;
-        else if (rs==5) c->fpr[rd]=b;
+        else if (rs==4) fpr_write32(c,rd,(uint32_t)b);
+        else if (rs==5) fpr_write64(c,rd,b);
         else if (rs==6 && rd==31u) c->fcr31=(uint32_t)b;
         else if (rs==8) {
             unsigned cc=(rt>>2)&7u;
@@ -316,13 +346,13 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         if (!(c->cp0[CP0_STATUS] & (1ull << 29))) { take_exception=true; exc=11; c->cp0[CP0_CAUSE]=(c->cp0[CP0_CAUSE]&~(3ull<<28))|(1ull<<28); break; }
         unsigned n=op==0x31?4u:8u;
         if(!read_mem(c,m,address,n,&result,&exc)){take_exception=true;bad=address;break;}
-        c->fpr[rt]=n==4u?(c->fpr[rt]&0xffffffff00000000ull)|(uint32_t)result:result;
+        if(n==4u) fpr_write32(c,rt,(uint32_t)result); else fpr_write64(c,rt,result);
         break;
     }
     case 0x39: case 0x3d: {
         if (!(c->cp0[CP0_STATUS] & (1ull << 29))) { take_exception=true; exc=11; c->cp0[CP0_CAUSE]=(c->cp0[CP0_CAUSE]&~(3ull<<28))|(1ull<<28); break; }
         unsigned n=op==0x39?4u:8u;
-        uint64_t value=n==4u?(uint32_t)c->fpr[rt]:c->fpr[rt];
+        uint64_t value=n==4u?fpr_read32(c,rt):fpr_read64(c,rt);
         if(!write_mem(c,m,address,n,value,&exc)){take_exception=true;bad=address;}
         break;
     }

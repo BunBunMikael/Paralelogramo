@@ -73,8 +73,8 @@ int main(int argc, char *argv[])
         snprintf(message, sizeof(message),
                  "Could not mount SD card (0x%08X).", (unsigned)mount_result);
         memset(&browser, 0, sizeof(browser));
-        snprintf(browser.path, sizeof(browser.path), "/");
-    } else if (!browser_init(&browser, "/")) {
+        snprintf(browser.path, sizeof(browser.path), "sdmc:/");
+    } else if (!browser_init(&browser, "sdmc:/")) {
         snprintf(message, sizeof(message), "Could not read the SD card root.");
         memset(&browser, 0, sizeof(browser));
         snprintf(browser.path, sizeof(browser.path), "/");

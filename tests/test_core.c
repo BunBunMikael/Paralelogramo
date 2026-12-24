@@ -628,6 +628,34 @@ static void test_rdp_partial_command_retention(void)
 }
 
 
+
+static void test_ai_dma_duration_and_completion(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    machine.ai_regs[4] = 1521u;
+    assert(n64_bus_write32(&machine, 0x04500000u, 0u));
+    assert(n64_bus_write32(&machine, 0x04500004u, 0x4000u));
+    assert(machine.ai_dma_count == 1u);
+    assert(machine.ai_dma[0].samples_total == 4096u);
+    assert(machine.ai_dma[0].cycles_remaining == 12005470u);
+
+    n64_machine_advance_cycles(&machine, 12005470u);
+    assert(machine.ai_dma_count == 0u);
+    assert(machine.ai_regs[1] == 0u);
+    assert(machine.mi_intr & N64_MI_INTR_AI);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_vi_line_counter_and_interrupt(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -861,6 +889,7 @@ int main(void)
     test_sp_task_control_registers();
     test_rdp_sync_full_command();
     test_vi_line_counter_and_interrupt();
+    test_ai_dma_duration_and_completion();
     test_rdp_partial_command_retention();
     test_rdram_register_interface();
     test_hle_boot_and_cic_detection();

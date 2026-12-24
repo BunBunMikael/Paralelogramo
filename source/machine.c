@@ -3,60 +3,350 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define N64_MI_BASE       0x04300000u
-#define N64_MI_MODE       (N64_MI_BASE + 0x00u)
-#define N64_MI_VERSION    (N64_MI_BASE + 0x04u)
-#define N64_MI_INTR       (N64_MI_BASE + 0x08u)
-#define N64_MI_INTR_MASK  (N64_MI_BASE + 0x0cu)
+#define N64_SP_MEM_BASE  0x04000000u
+#define N64_SP_REG_BASE  0x04040000u
+#define N64_DPC_BASE     0x04100000u
+#define N64_MI_BASE      0x04300000u
+#define N64_VI_BASE      0x04400000u
+#define N64_AI_BASE      0x04500000u
+#define N64_PI_BASE      0x04600000u
+#define N64_SI_BASE      0x04800000u
+#define N64_PIF_BASE     0x1fc007c0u
 #define N64_MI_VERSION_ID 0x01010101u
 
 static uint32_t physical_address(uint32_t address)
 {
-    /* KSEG0 and KSEG1 are direct-mapped aliases of physical memory. */
     if (address >= 0x80000000u && address < 0xc0000000u)
         return address & 0x1fffffffu;
     return address;
 }
 
-static bool is_mi_register(uint32_t address)
+static bool in_range(uint32_t address, uint32_t base, uint32_t size)
 {
-    return address >= N64_MI_BASE && address < N64_MI_BASE + 0x10u;
+    return address >= base && address < base + size;
+}
+
+static uint32_t load_be32(const uint8_t *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+static void store_be32(uint8_t *p, uint32_t value)
+{
+    p[0] = (uint8_t)(value >> 24);
+    p[1] = (uint8_t)(value >> 16);
+    p[2] = (uint8_t)(value >> 8);
+    p[3] = (uint8_t)value;
+}
+
+static bool rdram_copy_from_cart(N64Machine *m, uint32_t dram, uint32_t cart,
+                                 size_t length)
+{
+    if (!m->rom || dram > m->rdram_size || length > m->rdram_size - dram ||
+        cart < N64_CART_ROM_BASE)
+        return false;
+
+    size_t offset = (size_t)(cart - N64_CART_ROM_BASE);
+    if (offset > m->rom->size || length > m->rom->size - offset)
+        return false;
+
+    memcpy(m->rdram + dram, m->rom->data + offset, length);
+    return true;
+}
+
+static bool rdram_copy_to_cart(N64Machine *m, uint32_t dram, uint32_t cart,
+                               size_t length)
+{
+    /* Cartridge ROM is read-only. Save devices will provide writable targets. */
+    (void)m;
+    (void)dram;
+    (void)cart;
+    (void)length;
+    return false;
+}
+
+static bool sp_dma(N64Machine *m, bool dram_to_sp, uint32_t length_reg)
+{
+    uint32_t mem = m->sp_regs[0] & 0x1ff8u;
+    uint32_t dram = m->sp_regs[1] & 0x00fff8u;
+    size_t length = (size_t)(length_reg & 0x0fffu) + 1u;
+    unsigned count = ((length_reg >> 12) & 0xffu) + 1u;
+    size_t skip = (length_reg >> 20) & 0x0fffu;
+    unsigned bank = (m->sp_regs[0] >> 12) & 1u;
+    size_t bank_base = bank ? 0x1000u : 0u;
+
+    for (unsigned block = 0; block < count; block++) {
+        for (size_t i = 0; i < length; i++) {
+            size_t local = bank_base + ((mem + i) & 0xfffu);
+            uint32_t main = dram + (uint32_t)i;
+            if (main >= m->rdram_size)
+                return false;
+            if (dram_to_sp)
+                m->sp_mem[local] = m->rdram[main];
+            else
+                m->rdram[main] = m->sp_mem[local];
+        }
+        mem = (mem + (uint32_t)length + 7u) & 0x1ff8u;
+        dram += (uint32_t)length + (block + 1u < count ? (uint32_t)skip : 0u);
+    }
+
+    m->sp_regs[0] = (m->sp_regs[0] & 0x1000u) | (mem & 0x0ff8u);
+    m->sp_regs[1] = dram & 0x00ffffffu;
+    m->sp_regs[3] = 0;
+    m->sp_regs[4] &= ~0x04u; /* DMA busy */
+    return true;
+}
+
+static void si_dma(N64Machine *m, bool dram_to_pif)
+{
+    uint32_t dram = m->si_regs[0] & 0x00fffff8u;
+    if (dram <= m->rdram_size && 64u <= m->rdram_size - dram) {
+        if (dram_to_pif)
+            memcpy(m->pif_ram, m->rdram + dram, N64_PIF_RAM_SIZE);
+        else
+            memcpy(m->rdram + dram, m->pif_ram, N64_PIF_RAM_SIZE);
+        n64_machine_raise_interrupt(m, N64_MI_INTR_SI);
+    }
+    m->si_regs[4] = 0;
+}
+
+static bool read_register(const N64Machine *m, uint32_t address, uint32_t *value)
+{
+    if (in_range(address, N64_MI_BASE, 0x10u)) {
+        switch (address & 0x0fu) {
+        case 0x00: *value = m->mi_mode; return true;
+        case 0x04: *value = N64_MI_VERSION_ID; return true;
+        case 0x08: *value = m->mi_intr; return true;
+        case 0x0c: *value = m->mi_intr_mask; return true;
+        }
+    }
+
+    if (in_range(address, N64_SP_REG_BASE, 0x20u)) {
+        unsigned index = (address - N64_SP_REG_BASE) >> 2;
+        if (index == 6) { *value = 0; return true; } /* DMA full */
+        if (index == 7) { *value = m->sp_regs[4] & 0x04u; return true; }
+        *value = m->sp_regs[index];
+        if (index == 7)
+            return true;
+        if (index == 7)
+            return true;
+        return true;
+    }
+    if (in_range(address, N64_DPC_BASE, 0x20u)) {
+        *value = m->dpc_regs[(address - N64_DPC_BASE) >> 2];
+        return true;
+    }
+    if (in_range(address, N64_VI_BASE, 0x38u)) {
+        *value = m->vi_regs[(address - N64_VI_BASE) >> 2];
+        return true;
+    }
+    if (in_range(address, N64_AI_BASE, 0x18u)) {
+        *value = m->ai_regs[(address - N64_AI_BASE) >> 2];
+        return true;
+    }
+    if (in_range(address, N64_PI_BASE, 0x34u)) {
+        *value = m->pi_regs[(address - N64_PI_BASE) >> 2];
+        return true;
+    }
+    if (in_range(address, N64_SI_BASE, 0x1cu)) {
+        *value = m->si_regs[(address - N64_SI_BASE) >> 2];
+        return true;
+    }
+    return false;
+}
+
+static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
+{
+    if (in_range(address, N64_MI_BASE, 0x10u)) {
+        switch (address & 0x0fu) {
+        case 0x00: {
+            uint32_t mode = value & 0x03ffu;
+            if (value & 0x0080u) mode &= ~0x0100u;
+            else if (value & 0x0100u) mode |= 0x0100u;
+            if (value & 0x0200u) mode &= ~0x0080u;
+            else if (value & 0x0400u) mode |= 0x0080u;
+            if (value & 0x0800u) m->mi_intr &= ~(uint32_t)N64_MI_INTR_DP;
+            if (value & 0x1000u) mode &= ~0x0200u;
+            else if (value & 0x2000u) mode |= 0x0200u;
+            m->mi_mode = mode;
+            return true;
+        }
+        case 0x0c:
+            for (unsigned bit = 0; bit < 6; bit++) {
+                uint32_t clear_command = 1u << (bit * 2u);
+                uint32_t set_command = 1u << (bit * 2u + 1u);
+                if (value & clear_command) m->mi_intr_mask &= ~(1u << bit);
+                else if (value & set_command) m->mi_intr_mask |= 1u << bit;
+            }
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    if (in_range(address, N64_SP_REG_BASE, 0x20u)) {
+        unsigned index = (address - N64_SP_REG_BASE) >> 2;
+        switch (index) {
+        case 0: m->sp_regs[0] = value & 0x1fffu; return true;
+        case 1: m->sp_regs[1] = value & 0x00ffffffu; return true;
+        case 2:
+            m->sp_regs[4] |= 0x04u;
+            return sp_dma(m, true, value);
+        case 3:
+            m->sp_regs[4] |= 0x04u;
+            return sp_dma(m, false, value);
+        case 4:
+            if (value & (1u << 0)) m->sp_regs[4] &= ~0x01u;
+            if (value & (1u << 1)) m->sp_regs[4] |= 0x01u;
+            if (value & (1u << 2)) m->sp_regs[4] &= ~0x04u;
+            if (value & (1u << 3)) m->sp_regs[4] &= ~0x08u;
+            if (value & (1u << 4)) m->sp_regs[4] |= 0x08u;
+            if (value & (1u << 5)) m->sp_regs[4] &= ~0x10u;
+            if (value & (1u << 6)) m->sp_regs[4] |= 0x10u;
+            if (value & (1u << 7)) m->sp_regs[4] &= ~0x20u;
+            if (value & (1u << 8)) m->sp_regs[4] |= 0x20u;
+            if (value & (1u << 9)) m->sp_regs[4] &= ~0x40u;
+            if (value & (1u << 10)) m->sp_regs[4] |= 0x40u;
+            if (value & (1u << 11)) m->sp_regs[4] &= ~0x80u;
+            if (value & (1u << 12)) m->sp_regs[4] |= 0x80u;
+            if (value & (1u << 13)) m->sp_regs[4] &= ~0x100u;
+            if (value & (1u << 14)) m->sp_regs[4] |= 0x100u;
+            if (value & (1u << 15)) n64_machine_raise_interrupt(m, N64_MI_INTR_SP);
+            if (value & (1u << 16)) n64_machine_clear_interrupt(m, N64_MI_INTR_SP);
+            return true;
+        case 7: m->sp_regs[7] = 0; return true; /* semaphore write clears */
+        default: return false;
+        }
+    }
+
+    if (in_range(address, N64_DPC_BASE, 0x20u)) {
+        unsigned index = (address - N64_DPC_BASE) >> 2;
+        switch (index) {
+        case 0: m->dpc_regs[0] = value & 0x00fffff8u; return true;
+        case 1:
+            m->dpc_regs[1] = value & 0x00fffff8u;
+            if (m->dpc_regs[2] < m->dpc_regs[1])
+                m->dpc_regs[2] = m->dpc_regs[1];
+            return true;
+        case 3:
+            if (value & 0x01u) m->dpc_regs[3] &= ~0x01u;
+            if (value & 0x02u) m->dpc_regs[3] |= 0x01u;
+            if (value & 0x04u) m->dpc_regs[3] &= ~0x02u;
+            if (value & 0x08u) m->dpc_regs[3] |= 0x02u;
+            if (value & 0x10u) m->dpc_regs[3] &= ~0x04u;
+            if (value & 0x20u) m->dpc_regs[3] |= 0x04u;
+            if (value & 0x40u) m->dpc_regs[3] &= ~0x08u;
+            if (value & 0x80u) m->dpc_regs[3] |= 0x08u;
+            if (value & 0x100u) m->dpc_regs[3] &= ~0x20u;
+            if (value & 0x200u) m->dpc_regs[3] |= 0x20u;
+            if (value & 0x400u) m->dpc_regs[3] &= ~0x10u;
+            if (value & 0x800u) m->dpc_regs[3] |= 0x10u;
+            if (value & 0x1000u) n64_machine_clear_interrupt(m, N64_MI_INTR_DP);
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    if (in_range(address, N64_VI_BASE, 0x38u)) {
+        unsigned index = (address - N64_VI_BASE) >> 2;
+        if (index == 2) return false; /* VI_CURRENT is read-only */
+        if (index == 3) {
+            m->vi_regs[index] = value & 0x3ffu;
+            return true;
+        }
+        m->vi_regs[index] = value;
+        return true;
+    }
+
+    if (in_range(address, N64_AI_BASE, 0x18u)) {
+        unsigned index = (address - N64_AI_BASE) >> 2;
+        if (index == 0) m->ai_regs[0] = value & 0x00fffff8u;
+        else if (index == 1) m->ai_regs[1] = value & 0x0003fff8u;
+        else if (index == 2) m->ai_regs[2] = value & 0x0003fff8u;
+        else if (index == 3) m->ai_regs[3] = value & 0x0fu;
+        else return false;
+        return true;
+    }
+
+    if (in_range(address, N64_PI_BASE, 0x34u)) {
+        unsigned index = (address - N64_PI_BASE) >> 2;
+        if (index == 0) { m->pi_regs[0] = value & 0x00fffff8u; return true; }
+        if (index == 1) { m->pi_regs[1] = value; return true; }
+        if (index == 2 || index == 3) {
+            uint32_t dram = m->pi_regs[0];
+            uint32_t cart = m->pi_regs[1];
+            size_t length = (size_t)(value & 0x00ffffffu) + 1u;
+            bool ok = index == 2
+                ? rdram_copy_from_cart(m, dram, cart, length)
+                : rdram_copy_to_cart(m, dram, cart, length);
+            m->pi_regs[4] &= ~0x03u;
+            if (ok) n64_machine_raise_interrupt(m, N64_MI_INTR_PI);
+            else m->pi_regs[4] |= 0x02u; /* PI error */
+            return ok;
+        }
+        if (index == 4) {
+            if (value & 0x01u) m->pi_regs[4] = 0;
+            if (value & 0x02u) n64_machine_clear_interrupt(m, N64_MI_INTR_PI);
+            return true;
+        }
+        if (index >= 5) { m->pi_regs[index] = value; return true; }
+        return false;
+    }
+
+    if (in_range(address, N64_SI_BASE, 0x1cu)) {
+        unsigned index = (address - N64_SI_BASE) >> 2;
+        if (index == 0) { m->si_regs[0] = value & 0x00fffff8u; return true; }
+        if (index == 1) {
+            m->si_regs[1] = value;
+            if (value == N64_PIF_BASE) si_dma(m, false);
+            return true;
+        }
+        if (index == 4) {
+            m->si_regs[4] = value;
+            if (value == N64_PIF_BASE) si_dma(m, true);
+            return true;
+        }
+        return false;
+    }
+    return false;
 }
 
 bool n64_machine_init(N64Machine *machine, const RomImage *rom)
 {
     if (!machine || !rom || !rom->data || !rom->size)
         return false;
-
     memset(machine, 0, sizeof(*machine));
     machine->rdram = calloc(1, N64_RDRAM_BASE_SIZE);
     if (!machine->rdram)
         return false;
-
     machine->rdram_size = N64_RDRAM_BASE_SIZE;
     machine->rom = rom;
     machine->mi_mode = 0x0080u;
+    machine->vi_regs[6] = 0x3ffu;
+    machine->pi_regs[5] = 0x0fu;
+    machine->pi_regs[6] = 0x0fu;
+    machine->pi_regs[7] = 0x07u;
+    machine->pi_regs[8] = 0x03u;
     return true;
 }
 
 void n64_machine_destroy(N64Machine *machine)
 {
-    if (!machine)
-        return;
+    if (!machine) return;
     free(machine->rdram);
     memset(machine, 0, sizeof(*machine));
 }
 
 void n64_machine_raise_interrupt(N64Machine *machine, N64MiInterrupt interrupt)
 {
-    if (machine)
-        machine->mi_intr |= (uint32_t)interrupt;
+    if (machine) machine->mi_intr |= (uint32_t)interrupt;
 }
 
 void n64_machine_clear_interrupt(N64Machine *machine, N64MiInterrupt interrupt)
 {
-    if (machine)
-        machine->mi_intr &= ~(uint32_t)interrupt;
+    if (machine) machine->mi_intr &= ~(uint32_t)interrupt;
 }
 
 bool n64_machine_cpu_interrupt_pending(const N64Machine *machine)
@@ -66,68 +356,62 @@ bool n64_machine_cpu_interrupt_pending(const N64Machine *machine)
 
 bool n64_bus_read32(const N64Machine *machine, uint32_t address, uint32_t *value)
 {
-    if (!machine || !value)
-        return false;
-
+    if (!machine || !value) return false;
     uint32_t physical = physical_address(address);
-    if (is_mi_register(physical)) {
-        switch (physical & 0x0fu) {
-        case 0x00: *value = machine->mi_mode; return true;
-        case 0x04: *value = N64_MI_VERSION_ID; return true;
-        case 0x08: *value = machine->mi_intr; return true;
-        case 0x0c: *value = machine->mi_intr_mask; return true;
-        default: return false;
-        }
+    if (read_register(machine, physical, value)) return true;
+
+    if (in_range(physical, N64_SP_MEM_BASE, N64_SP_MEM_SIZE)) {
+        *value = load_be32(machine->sp_mem + (physical - N64_SP_MEM_BASE));
+        return true;
+    }
+    if (in_range(physical, N64_PIF_BASE, N64_PIF_RAM_SIZE)) {
+        *value = load_be32(machine->pif_ram + (physical - N64_PIF_BASE));
+        return true;
     }
 
-    uint8_t b[4];
+    uint8_t bytes[4];
     for (unsigned i = 0; i < 4; i++) {
-        uint32_t byte_address = physical_address(address + i);
-        if (byte_address < machine->rdram_size) {
-            b[i] = machine->rdram[byte_address];
-        } else if (byte_address >= N64_CART_ROM_BASE && machine->rom) {
-            size_t offset = (size_t)(byte_address - N64_CART_ROM_BASE);
-            if (offset >= machine->rom->size)
-                return false;
-            b[i] = machine->rom->data[offset];
-        } else {
-            return false;
-        }
+        uint32_t p = physical_address(address + i);
+        if (p < machine->rdram_size) bytes[i] = machine->rdram[p];
+        else if (p >= N64_CART_ROM_BASE && machine->rom) {
+            size_t offset = (size_t)(p - N64_CART_ROM_BASE);
+            if (offset >= machine->rom->size) return false;
+            bytes[i] = machine->rom->data[offset];
+        } else return false;
     }
-
-    *value = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) |
-             ((uint32_t)b[2] << 8) | (uint32_t)b[3];
+    *value = load_be32(bytes);
     return true;
 }
 
 bool n64_bus_read8(const N64Machine *machine, uint32_t address, uint8_t *value)
 {
-    if (!machine || !value)
-        return false;
-
-    uint32_t physical = physical_address(address);
-    if (is_mi_register(physical)) {
+    if (!machine || !value) return false;
+    uint32_t p = physical_address(address);
+    if (in_range(p, N64_SP_MEM_BASE, N64_SP_MEM_SIZE)) {
+        *value = machine->sp_mem[p - N64_SP_MEM_BASE];
+        return true;
+    }
+    if (in_range(p, N64_PIF_BASE, N64_PIF_RAM_SIZE)) {
+        *value = machine->pif_ram[p - N64_PIF_BASE];
+        return true;
+    }
+    if (p < machine->rdram_size) { *value = machine->rdram[p]; return true; }
+    if (p >= N64_CART_ROM_BASE && machine->rom) {
+        size_t offset = (size_t)(p - N64_CART_ROM_BASE);
+        if (offset < machine->rom->size) { *value = machine->rom->data[offset]; return true; }
+    }
+    if ((p >= N64_MI_BASE && p < N64_MI_BASE + 0x10u) ||
+        (p >= N64_SP_REG_BASE && p < N64_SP_REG_BASE + 0x20u) ||
+        (p >= N64_DPC_BASE && p < N64_DPC_BASE + 0x20u) ||
+        (p >= N64_VI_BASE && p < N64_VI_BASE + 0x38u) ||
+        (p >= N64_AI_BASE && p < N64_AI_BASE + 0x18u) ||
+        (p >= N64_PI_BASE && p < N64_PI_BASE + 0x34u) ||
+        (p >= N64_SI_BASE && p < N64_SI_BASE + 0x1cu)) {
         uint32_t word;
-        if (!n64_bus_read32(machine, physical & ~3u, &word))
-            return false;
-        unsigned shift = 24u - ((physical & 3u) * 8u);
-        *value = (uint8_t)(word >> shift);
+        if (!n64_bus_read32(machine, p & ~3u, &word)) return false;
+        *value = (uint8_t)(word >> (24u - ((p & 3u) * 8u)));
         return true;
     }
-
-    if (physical < machine->rdram_size) {
-        *value = machine->rdram[physical];
-        return true;
-    }
-
-    if (physical >= N64_CART_ROM_BASE && machine->rom) {
-        size_t offset = (size_t)(physical - N64_CART_ROM_BASE);
-        if (offset < machine->rom->size) {
-            *value = machine->rom->data[offset];
-            return true;
-        }
-    }
-
     return false;
 }
 
@@ -135,73 +419,36 @@ bool n64_bus_read16(const N64Machine *machine, uint32_t address, uint16_t *value
 {
     uint8_t a, b;
     if (!value || !n64_bus_read8(machine, address, &a) ||
-        !n64_bus_read8(machine, address + 1, &b))
-        return false;
+        !n64_bus_read8(machine, address + 1u, &b)) return false;
     *value = (uint16_t)(((uint16_t)a << 8) | b);
     return true;
 }
 
 bool n64_bus_read64(const N64Machine *machine, uint32_t address, uint64_t *value)
 {
-    uint32_t high, low;
-    if (!value || !n64_bus_read32(machine, address, &high) ||
-        !n64_bus_read32(machine, address + 4, &low))
-        return false;
-    *value = ((uint64_t)high << 32) | low;
+    uint32_t hi, lo;
+    if (!value || !n64_bus_read32(machine, address, &hi) ||
+        !n64_bus_read32(machine, address + 4u, &lo)) return false;
+    *value = ((uint64_t)hi << 32) | lo;
     return true;
 }
 
 bool n64_bus_write32(N64Machine *machine, uint32_t address, uint32_t value)
 {
-    if (!machine)
-        return false;
-
-    uint32_t physical = physical_address(address);
-    if (is_mi_register(physical)) {
-        switch (physical & 0x0fu) {
-        case 0x00: {
-            uint32_t mode = value & 0x03ffu;
-            if (value & 0x0080u)
-                mode &= ~0x0100u;
-            else if (value & 0x0100u)
-                mode |= 0x0100u;
-
-            if (value & 0x0200u)
-                mode &= ~0x0080u;
-            else if (value & 0x0400u)
-                mode |= 0x0080u;
-
-            if (value & 0x0800u)
-                machine->mi_intr &= ~(uint32_t)N64_MI_INTR_DP;
-
-            if (value & 0x1000u)
-                mode &= ~0x0200u;
-            else if (value & 0x2000u)
-                mode |= 0x0200u;
-
-            machine->mi_mode = mode;
-            return true;
-        }
-        case 0x0c:
-            for (unsigned bit = 0; bit < 6; bit++) {
-                uint32_t clear_command = 1u << (bit * 2u);
-                uint32_t set_command = 1u << (bit * 2u + 1u);
-                if (value & clear_command)
-                    machine->mi_intr_mask &= ~(1u << bit);
-                else if (value & set_command)
-                    machine->mi_intr_mask |= 1u << bit;
-            }
-            return true;
-        default:
-            /* MI_VERSION and MI_INTR are read-only from the CPU bus. */
-            return false;
-        }
+    if (!machine) return false;
+    uint32_t p = physical_address(address);
+    if (write_register(machine, p, value)) return true;
+    if (in_range(p, N64_SP_MEM_BASE, N64_SP_MEM_SIZE)) {
+        store_be32(machine->sp_mem + (p - N64_SP_MEM_BASE), value);
+        return true;
     }
-
+    if (in_range(p, N64_PIF_BASE, N64_PIF_RAM_SIZE)) {
+        store_be32(machine->pif_ram + (p - N64_PIF_BASE), value);
+        return true;
+    }
     for (unsigned i = 0; i < 4; i++) {
         uint32_t byte_address = physical_address(address + i);
-        if (byte_address >= machine->rdram_size)
-            return false;
+        if (byte_address >= machine->rdram_size) return false;
         machine->rdram[byte_address] = (uint8_t)(value >> (24u - i * 8u));
     }
     return true;
@@ -209,35 +456,42 @@ bool n64_bus_write32(N64Machine *machine, uint32_t address, uint32_t value)
 
 bool n64_bus_write8(N64Machine *machine, uint32_t address, uint8_t value)
 {
-    if (!machine)
-        return false;
-
-    uint32_t physical = physical_address(address);
-    if (is_mi_register(physical)) {
-        uint32_t aligned = physical & ~3u;
-        uint32_t word;
-        if (!n64_bus_read32(machine, aligned, &word))
-            return false;
-        unsigned shift = 24u - ((physical & 3u) * 8u);
+    if (!machine) return false;
+    uint32_t p = physical_address(address);
+    if (in_range(p, N64_SP_MEM_BASE, N64_SP_MEM_SIZE)) {
+        machine->sp_mem[p - N64_SP_MEM_BASE] = value;
+        return true;
+    }
+    if (in_range(p, N64_PIF_BASE, N64_PIF_RAM_SIZE)) {
+        machine->pif_ram[p - N64_PIF_BASE] = value;
+        return true;
+    }
+    if (p < machine->rdram_size) { machine->rdram[p] = value; return true; }
+    if ((p >= N64_MI_BASE && p < N64_MI_BASE + 0x10u) ||
+        (p >= N64_SP_REG_BASE && p < N64_SP_REG_BASE + 0x20u) ||
+        (p >= N64_DPC_BASE && p < N64_DPC_BASE + 0x20u) ||
+        (p >= N64_VI_BASE && p < N64_VI_BASE + 0x38u) ||
+        (p >= N64_AI_BASE && p < N64_AI_BASE + 0x18u) ||
+        (p >= N64_PI_BASE && p < N64_PI_BASE + 0x34u) ||
+        (p >= N64_SI_BASE && p < N64_SI_BASE + 0x1cu)) {
+        uint32_t aligned = p & ~3u, word;
+        if (!n64_bus_read32(machine, aligned, &word)) return false;
+        unsigned shift = 24u - ((p & 3u) * 8u);
         uint32_t mask = 0xffu << shift;
         word = (word & ~mask) | ((uint32_t)value << shift);
         return n64_bus_write32(machine, aligned, word);
     }
-
-    if (physical >= machine->rdram_size)
-        return false;
-    machine->rdram[physical] = value;
-    return true;
+    return false;
 }
 
 bool n64_bus_write16(N64Machine *machine, uint32_t address, uint16_t value)
 {
     return n64_bus_write8(machine, address, (uint8_t)(value >> 8)) &&
-           n64_bus_write8(machine, address + 1, (uint8_t)value);
+           n64_bus_write8(machine, address + 1u, (uint8_t)value);
 }
 
 bool n64_bus_write64(N64Machine *machine, uint32_t address, uint64_t value)
 {
     return n64_bus_write32(machine, address, (uint32_t)(value >> 32)) &&
-           n64_bus_write32(machine, address + 4, (uint32_t)value);
+           n64_bus_write32(machine, address + 4u, (uint32_t)value);
 }

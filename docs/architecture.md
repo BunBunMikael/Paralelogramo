@@ -6,8 +6,7 @@ This document records the intended boundaries for a native Horizon application. 
 
 ```
 Switch application
-  ├── Minimal SD browser
-  ├── Runtime / input / audio / video platform layer
+  ├── SD browser / runtime / input / audio / video
   └── N64 machine
         ├── VR4300 main CPU
         ├── RDRAM and physical bus
@@ -23,71 +22,52 @@ Switch application
         └── cartridge and save-memory devices
 ```
 
-The frontend should know only how to browse, select a ROM, enter the emulation state, and return when the core stops. It should not own CPU, RSP, RDP, or save-state logic.
+The frontend should only browse, select a ROM, enter emulation, and return when the core stops. It must not own CPU, RSP, RDP, or save-state logic.
 
-## Graphics: ParaLLEl-RDP
+## Graphics: ParaLLEl-RDP and NVK
 
-Use the exact ParaLLEl-RDP revision bundled by ares as the starting point. The dependency is pinned as a Git submodule at `third_party/parallel-rdp`, commit `1cecd042b2619bc505c12bfdc713808386f2b54d`, from https://github.com/Themaister/parallel-rdp. This avoids silently drifting away from the version whose integration we are studying.
+Use the exact ParaLLEl-RDP revision bundled by ares. It is pinned as a Git submodule at `third_party/parallel-rdp`, commit `1cecd042b2619bc505c12bfdc713808386f2b54d`, from https://github.com/Themaister/parallel-rdp.
 
-The ares adapter is the integration reference, not ares's emulator core. Reuse its command collection and submission model: gather DPC command words from RDRAM or RSP DMEM (XBUS), preserve incomplete commands, enqueue complete commands in order, synchronize on SyncFull before DP interrupt delivery, forward VI register writes, and use ParaLLEl-RDP scanout. See [the detailed integration notes](parallel-rdp-integration.md) and ares's [Vulkan adapter](https://github.com/ares-emulator/ares/blob/master/ares/n64/vulkan/vulkan.cpp).
+The target graphics stack is **ParaLLEl-RDP running through the project's NVK Switch Vulkan implementation**. Do not treat the absence of a conventional Horizon Vulkan driver as a reason to abandon this path, and do not replace it with an unrelated renderer or prematurely rewrite it for Deko3D.
 
-The pinned renderer is Vulkan compute. Horizon/libnx must be proven to expose a compatible Vulkan 1.1 implementation and required shader/storage features before this renderer is linked into the NRO. Do not assume desktop Vulkan support carries over to Switch. If Horizon cannot provide the required API, keep the ParaLLEl-RDP command-processor contract and investigate a Deko3D backend rather than replacing ParaLLEl-RDP with an unrelated renderer.
+The integration adapter must provide RDRAM access, collect DPC commands from RDRAM or RSP DMEM in XBUS mode, preserve incomplete command boundaries, enqueue complete commands in order, synchronize on SyncFull before DP interrupt delivery, forward VI register writes, and present ParaLLEl-RDP scanout. The ares Vulkan adapter is the integration reference, not a source for importing ares's CPU or machine core.
 
-Upstream: https://github.com/Themaister/parallel-rdp
+The immediate platform task is to compare the pinned renderer's actual Vulkan requirements with the capabilities exposed by the Switch NVK implementation: API version, compute shader support, storage formats and features, timeline/synchronization primitives, memory allocation/import, and host-memory sharing. If a required extension is absent, determine whether upstream staging-buffer paths cover it before changing the renderer architecture.
 
 ## RSP: ParaLLEl-RSP
 
-Evaluate the ParaLLEl-RSP implementation separately from the RDP. It is a programmable signal processor, not the VR4300 CPU. The implementation's JIT and host-specific paths must be audited for AArch64/Horizon; a software interpreter or portable execution path is preferable to bringing in an unnecessary JIT dependency on the first pass.
-
-The published Parallel-RSP repository provides an MIT license option as well as an LGPLv3 option. Prefer the MIT-licensed source subset where applicable. GNU Lightning is a separate dependency with its own licensing and host-architecture implications; do not bring it in unless the selected RSP execution path actually requires it.
+Use ParaLLEl-RSP as the RSP implementation target. Audit its portable interpreter path and licensing before integration; avoid bringing in a JIT or GNU Lightning unless the chosen execution path requires it. It is not the VR4300 CPU.
 
 Reference: https://github.com/libretro/parallel-rsp
 
 ## Main CPU: VR4300
 
-A separate VR4300 implementation is required. CEN64 is a candidate for code-level evaluation, not an adopted dependency:
-
-- It is an independent cycle-accurate N64 emulator with a C VR4300 implementation.
-- Its repository is BSD-3-Clause licensed.
-- Its CPU interface accepts a CEN64 bus-controller object, so it is not a drop-in CPU library. Its surrounding bus and platform assumptions would need to be separated.
-- Its current top-level build also expects desktop graphics/audio dependencies and its architecture selection does not establish native AArch64 Horizon support.
+A separate VR4300 implementation is required. CEN64 remains a candidate for code-level evaluation, not an adopted dependency. Its CPU, CP0/CP1, TLB, cache, exception, and bus access logic must be evaluated as a coherent unit; isolated opcode handlers are not a sound porting strategy.
 
 Reference: https://github.com/n64dev/cen64
 
-The next CPU-core task is to inspect the VR4300 execution, CP0/CP1, TLB, cache, exception, and bus access code as a unit. Do not copy isolated opcode handlers without preserving their timing and memory semantics. The decision should be based on whether the CPU can be cleanly decoupled from the CEN64 machine bus and compiled by devkitA64.
-
 ## Machine bus and scheduler
 
-The CPU, RSP, and RDP must share one physical memory model and a coordinated event timeline. The CPU must not call the renderer as if it were a simple framebuffer API: it writes RCP registers and memory, while the RSP/RDP consume commands and raise interrupts asynchronously.
+The CPU, RSP, and RDP share one physical memory model and coordinated event timeline. The CPU writes RCP registers and memory; RSP/RDP consume commands and raise interrupts asynchronously.
 
-The machine layer will own:
-
-- 4 MiB base RDRAM, with Expansion Pak support as a later requirement.
-- Physical address decoding and memory-mapped register access.
-- RCP interrupt aggregation and CPU interrupt delivery.
-- Device event scheduling and synchronization between CPU, RSP, RDP, VI, and AI.
-- Cartridge ROM mapping, PIF/boot behavior, and save-device selection.
-
-The first milestone should boot a known homebrew/test ROM and validate CPU execution, memory access, and interrupts before attempting commercial-game compatibility.
+The machine owns RDRAM, address decoding, MMIO, interrupt aggregation, device DMA, event scheduling, cartridge/PIF behavior, and save-device selection. Current base RDRAM is 4 MiB; Expansion Pak support remains to be implemented.
 
 ## Remaining devices
 
-- **VI:** display timing, framebuffer selection, and presentation to the Switch display.
-- **AI:** audio DMA queue and sample-rate conversion into libnx audio output.
-- **PI:** cartridge ROM DMA and later disk/transfer peripherals if required.
+- **VI:** scanline timing, interrupt generation, framebuffer selection, and presentation.
+- **AI:** DMA queue timing, audio sample-rate conversion, and libnx audio output.
+- **PI:** cartridge DMA and save-device transfers.
 - **SI/PIF:** controller polling, serial transfers, boot protocol, and CIC behavior.
 - **Save devices:** EEPROM 4K/16K, SRAM, and FlashRAM, selected per cartridge.
 
-These should be modeled behind the machine bus instead of implemented as ad-hoc callbacks in the frontend.
-
 ## Test strategy
 
-1. Keep a reproducible devkitA64 NRO build available, but trigger it manually at substantial milestones rather than on every development commit.
-2. Add host-side tests for pure components where possible. Initial tests now cover ROM byte-order normalization, RDRAM/cartridge bus reads and writes, and MI interrupt-mask behavior.
-3. Add public N64 CPU/RSP conformance ROMs before commercial-game testing.
+1. Keep the devkitA64 NRO build manual; trigger it at substantial milestones rather than every small commit.
+2. Add host-side tests for pure components and device register/DMA behavior.
+3. Add public CPU/RSP conformance ROMs before commercial-game testing.
 4. Test RDP conformance independently of full game boot.
-5. Add end-to-end boot tests with a small homebrew ROM before expanding compatibility.
+5. Add end-to-end boot tests with small homebrew before expanding compatibility.
 
 ## Current implementation boundary
 
-The current code implements the libnx application shell, SD browser, ROM loading/byte-order normalization, base 4 MiB RDRAM, cartridge ROM reads, and the initial MI mode/version/interrupt/mask registers. MI interrupt sources can be raised/cleared and are aggregated through the mask into a CPU-pending state. It is not yet a complete N64 bus. VR4300 execution, the remaining RCP MMIO/registers and devices, RSP, RDP integration, audio, boot/PIF/CIC behavior, and save devices remain unimplemented.
+The application shell, SD browser, ROM loader/byte-order normalization, base 4 MiB RDRAM, cartridge reads, MI registers, initial SP/DPC/VI/AI/PI/SI register files, SP local memory DMA, PI cartridge-to-RDRAM DMA, and SI/PIF 64-byte DMA are implemented as the current foundation. These device paths are preliminary register-level models, not complete cycle-accurate devices: there is no VR4300 execution, RSP instruction execution, DPC-to-ParaLLEl-RDP submission, VI timing/scanout, AI playback, controller protocol, boot/CIC emulation, or save-device implementation yet.

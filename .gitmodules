@@ -1,3 +1,0 @@
-[submodule "third_party/parallel-rdp"]
-	path = third_party/parallel-rdp
-	url = https://github.com/Themaister/parallel-rdp.git

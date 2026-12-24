@@ -9,6 +9,8 @@
 #define N64_RDRAM_BASE_SIZE (4u * 1024u * 1024u)
 #define N64_RDRAM_EXPANDED_SIZE (8u * 1024u * 1024u)
 #define N64_CART_ROM_BASE 0x10000000u
+#define N64_SP_MEM_SIZE 0x2000u
+#define N64_PIF_RAM_SIZE 64u
 
 typedef enum {
     N64_MI_INTR_SP = 1u << 0,
@@ -23,9 +25,20 @@ typedef struct {
     uint8_t *rdram;
     size_t rdram_size;
     const RomImage *rom;
+
     uint32_t mi_mode;
     uint32_t mi_intr;
     uint32_t mi_intr_mask;
+
+    /* RSP local memories and memory-mapped register files. */
+    uint8_t sp_mem[N64_SP_MEM_SIZE];
+    uint32_t sp_regs[8];
+    uint32_t dpc_regs[8];
+    uint32_t vi_regs[14];
+    uint32_t ai_regs[6];
+    uint32_t pi_regs[13];
+    uint32_t si_regs[8];
+    uint8_t pif_ram[N64_PIF_RAM_SIZE];
 } N64Machine;
 
 bool n64_machine_init(N64Machine *machine, const RomImage *rom);

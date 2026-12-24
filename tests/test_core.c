@@ -726,6 +726,7 @@ static void test_vr4300_cop1_arithmetic(void)
     };
     for (unsigned mode = 0; mode < 4; mode++) {
         n64_cpu_reset(&cpu);
+        cpu.cp0[12] |= (1ull << 29); /* Enable COP1 after reset. */
         cpu.fpr[2] = 0x3f800000u;
         cpu.fpr[4] = 0x33c00000u;
         cpu.fpr[6] = 0x3ff0000000000000ull;
@@ -738,6 +739,7 @@ static void test_vr4300_cop1_arithmetic(void)
         assert(cpu.fpr[12] == expected_pos_d[mode]);
 
         n64_cpu_reset(&cpu);
+        cpu.cp0[12] |= (1ull << 29); /* Enable COP1 after reset. */
         cpu.fpr[2] = 0xbf800000u;
         cpu.fpr[4] = 0xb3c00000u;
         cpu.fpr[6] = 0xbff0000000000000ull;

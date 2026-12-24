@@ -35,6 +35,7 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
 
     machine->rdram_size = N64_RDRAM_BASE_SIZE;
     machine->rom = rom;
+    machine->mi_mode = 0x0080u;
     return true;
 }
 

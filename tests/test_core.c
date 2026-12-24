@@ -274,7 +274,7 @@ static void test_vr4300_64bit_arithmetic_and_lld_scd(void)
         enc_r(8,9,10,0x2c),                 /* DADD t2,t0,t1 (no overflow) */
         enc_r(8,9,11,0x2e),                 /* DSUB t3,t0,t1 */
         enc_i(0x34,0,12,0x300),             /* LLD t4,0x300(zero) */
-        enc_i(0x3c,0,12,0x308)              /* SCD t4,0x308(zero) */
+        enc_i(0x3c,0,12,0x300)              /* SCD t4,0x300(zero) */
     };
     for(unsigned i=0;i<7;i++) assert(n64_bus_write32(&machine,0x100u+i*4u,program[i]));
     N64Cpu cpu; n64_cpu_reset(&cpu); cpu.pc=0xffffffff80000100ull;cpu.next_pc=cpu.pc+4;

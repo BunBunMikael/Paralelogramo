@@ -624,6 +624,29 @@ static void test_rdp_partial_command_retention(void)
     unlink(path);
 }
 
+
+static void test_vi_line_counter_and_interrupt(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    machine.vi_regs[6] = 1u; /* two scanlines per field for this timing test */
+    n64_machine_advance_cycles(&machine, 2976u);
+    assert(machine.vi_regs[4] == 2u); /* line 1, field 0 */
+    n64_machine_advance_cycles(&machine, 2976u);
+    assert(machine.vi_regs[4] == 1u); /* line 0, field 1 */
+    assert(machine.mi_intr & N64_MI_INTR_VI);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_rdp_sync_full_command(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -834,6 +857,7 @@ int main(void)
     test_ri_registers();
     test_sp_task_control_registers();
     test_rdp_sync_full_command();
+    test_vi_line_counter_and_interrupt();
     test_rdp_partial_command_retention();
     test_rdram_register_interface();
     test_hle_boot_and_cic_detection();

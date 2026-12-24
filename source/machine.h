@@ -22,6 +22,12 @@ typedef enum {
 } N64MiInterrupt;
 
 typedef struct {
+    uint32_t address;
+    uint32_t length;
+    uint64_t cycles_remaining;
+} N64AiDma;
+
+typedef struct {
     uint8_t *rdram;
     size_t rdram_size;
     const RomImage *rom;
@@ -39,6 +45,13 @@ typedef struct {
     uint32_t pi_regs[13];
     uint32_t si_regs[8];
     uint8_t pif_ram[N64_PIF_RAM_SIZE];
+
+    /* Shared device timeline; the CPU core advances this after each block. */
+    uint64_t cycles;
+    uint32_t vi_cycle_accumulator;
+    N64AiDma ai_dma[2];
+    uint8_t ai_dma_head;
+    uint8_t ai_dma_count;
 } N64Machine;
 
 bool n64_machine_init(N64Machine *machine, const RomImage *rom);
@@ -54,3 +67,4 @@ bool n64_bus_write64(N64Machine *machine, uint32_t address, uint64_t value);
 void n64_machine_raise_interrupt(N64Machine *machine, N64MiInterrupt interrupt);
 void n64_machine_clear_interrupt(N64Machine *machine, N64MiInterrupt interrupt);
 bool n64_machine_cpu_interrupt_pending(const N64Machine *machine);
+void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles);

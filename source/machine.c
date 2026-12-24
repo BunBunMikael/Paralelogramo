@@ -111,6 +111,46 @@ static void si_dma(N64Machine *m, bool dram_to_pif)
     m->si_regs[6] = 0; /* SI_STATUS: DMA complete */
 }
 
+static void ai_begin_head(N64Machine *m)
+{
+    if (!m->ai_dma_count)
+        return;
+    N64AiDma *dma = &m->ai_dma[m->ai_dma_head];
+    uint64_t samples = (dma->length + 3u) / 4u;
+    dma->cycles_remaining = samples * ((uint64_t)m->ai_regs[4] + 1u);
+    if (!dma->cycles_remaining)
+        dma->cycles_remaining = 1;
+    m->ai_regs[0] = dma->address;
+    m->ai_regs[1] = dma->length;
+}
+
+static bool ai_enqueue(N64Machine *m, uint32_t length)
+{
+    if (m->ai_dma_count >= 2)
+        return false;
+    unsigned tail = (m->ai_dma_head + m->ai_dma_count) & 1u;
+    m->ai_dma[tail].address = m->ai_regs[0] & 0x00fffff8u;
+    m->ai_dma[tail].length = length & 0x0003fff8u;
+    m->ai_dma[tail].cycles_remaining = 0;
+    if (m->ai_dma_count == 0)
+        ai_begin_head(m);
+    m->ai_dma_count++;
+    return true;
+}
+
+static void ai_complete_head(N64Machine *m)
+{
+    if (!m->ai_dma_count)
+        return;
+    m->ai_dma_head = (uint8_t)((m->ai_dma_head + 1u) & 1u);
+    m->ai_dma_count--;
+    n64_machine_raise_interrupt(m, N64_MI_INTR_AI);
+    if (m->ai_dma_count)
+        ai_begin_head(m);
+    else
+        m->ai_regs[1] = 0;
+}
+
 static bool read_register(const N64Machine *m, uint32_t address, uint32_t *value)
 {
     if (in_range(address, N64_MI_BASE, 0x10u)) {
@@ -138,7 +178,12 @@ static bool read_register(const N64Machine *m, uint32_t address, uint32_t *value
         return true;
     }
     if (in_range(address, N64_AI_BASE, 0x18u)) {
-        *value = m->ai_regs[(address - N64_AI_BASE) >> 2];
+        unsigned index = (address - N64_AI_BASE) >> 2;
+        if (index == 3)
+            *value = (m->ai_dma_count ? 1u : 0u) |
+                     (m->ai_dma_count >= 2 ? 2u : 0u);
+        else
+            *value = m->ai_regs[index];
         return true;
     }
     if (in_range(address, N64_PI_BASE, 0x34u)) {
@@ -258,12 +303,12 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
 
     if (in_range(address, N64_AI_BASE, 0x18u)) {
         unsigned index = (address - N64_AI_BASE) >> 2;
-        if (index == 0) m->ai_regs[0] = value & 0x00fffff8u;
-        else if (index == 1) m->ai_regs[1] = value & 0x0003fff8u;
-        else if (index == 2) m->ai_regs[2] = value & 0x0003fff8u;
-        else if (index == 3) m->ai_regs[3] = value & 0x0fu;
-        else return false;
-        return true;
+        if (index == 0) { m->ai_regs[0] = value & 0x00fffff8u; return true; }
+        if (index == 1) return ai_enqueue(m, value);
+        if (index == 2) { m->ai_regs[2] = value & 1u; return true; }
+        if (index == 4) { m->ai_regs[4] = value & 0x3ffu; return true; }
+        if (index == 5) { m->ai_regs[5] = value & 0x0fu; return true; }
+        return false;
     }
 
     if (in_range(address, N64_PI_BASE, 0x34u)) {
@@ -320,7 +365,7 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
     machine->rdram_size = N64_RDRAM_BASE_SIZE;
     machine->rom = rom;
     machine->mi_mode = 0x0080u;
-    machine->vi_regs[6] = 0x3ffu;
+    machine->vi_regs[6] = 524u; /* NTSC vertical sync: 525 lines */
     machine->pi_regs[5] = 0x0fu;
     machine->pi_regs[6] = 0x0fu;
     machine->pi_regs[7] = 0x07u;
@@ -348,6 +393,51 @@ void n64_machine_clear_interrupt(N64Machine *machine, N64MiInterrupt interrupt)
 bool n64_machine_cpu_interrupt_pending(const N64Machine *machine)
 {
     return machine && (machine->mi_intr & machine->mi_intr_mask) != 0;
+}
+
+void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
+{
+    if (!machine || !cycles)
+        return;
+
+    const uint32_t cycles_per_line = 2976u;
+    while (cycles) {
+        uint32_t step = cycles;
+        uint32_t vi_remaining = cycles_per_line - machine->vi_cycle_accumulator;
+        if (step > vi_remaining)
+            step = vi_remaining;
+        if (machine->ai_dma_count) {
+            uint64_t ai_remaining = machine->ai_dma[machine->ai_dma_head].cycles_remaining;
+            if (ai_remaining < step)
+                step = (uint32_t)ai_remaining;
+        }
+
+        machine->cycles += step;
+        machine->vi_cycle_accumulator += step;
+        cycles -= step;
+
+        if (machine->ai_dma_count) {
+            N64AiDma *dma = &machine->ai_dma[machine->ai_dma_head];
+            if (dma->cycles_remaining <= step) {
+                dma->cycles_remaining = 0;
+                ai_complete_head(machine);
+            } else {
+                dma->cycles_remaining -= step;
+                machine->ai_regs[1] = (uint32_t)(dma->cycles_remaining /
+                    ((uint64_t)machine->ai_regs[4] + 1u) * 4u);
+            }
+        }
+
+        if (machine->vi_cycle_accumulator >= cycles_per_line) {
+            machine->vi_cycle_accumulator -= cycles_per_line;
+            uint32_t lines = (machine->vi_regs[6] & 0x3ffu) + 1u;
+            if (!lines)
+                lines = 525u;
+            machine->vi_regs[2] = (machine->vi_regs[2] + 1u) % lines;
+            if (machine->vi_regs[2] == (machine->vi_regs[3] & 0x3ffu))
+                n64_machine_raise_interrupt(machine, N64_MI_INTR_VI);
+        }
+    }
 }
 
 bool n64_bus_read32(const N64Machine *machine, uint32_t address, uint32_t *value)

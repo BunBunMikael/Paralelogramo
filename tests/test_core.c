@@ -180,12 +180,44 @@ static void test_sp_and_si_dma(void)
     unlink(path);
 }
 
+static void test_vi_and_ai_timing(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    assert(n64_bus_write32(&machine, 0x0440000cu, 2u)); /* VI_INTR */
+    n64_machine_advance_cycles(&machine, 2u * 2976u);
+    assert(machine.mi_intr & N64_MI_INTR_VI);
+
+    n64_machine_clear_interrupt(&machine, N64_MI_INTR_VI);
+    assert(n64_bus_write32(&machine, 0x04500010u, 7u)); /* AI_DACRATE */
+    assert(n64_bus_write32(&machine, 0x04500000u, 0x1000u));
+    assert(n64_bus_write32(&machine, 0x04500004u, 16u)); /* four stereo samples */
+    uint32_t status = 0;
+    assert(n64_bus_read32(&machine, 0x0450000cu, &status) && (status & 1u));
+    n64_machine_advance_cycles(&machine, 31u);
+    assert(!(machine.mi_intr & N64_MI_INTR_AI));
+    n64_machine_advance_cycles(&machine, 1u);
+    assert(machine.mi_intr & N64_MI_INTR_AI);
+    assert(n64_bus_read32(&machine, 0x0450000cu, &status) && status == 0u);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 int main(void)
 {
     test_rom_byte_orders();
     test_machine_bus_and_mi();
     test_pi_cartridge_dma();
     test_sp_and_si_dma();
+    test_vi_and_ai_timing();
     puts("Paralelogramo core tests passed.");
     return 0;
 }

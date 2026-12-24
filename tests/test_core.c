@@ -316,7 +316,7 @@ static void test_vr4300_64bit_arithmetic_and_lld_scd(void)
     assert(cpu.gpr[10]==0x80000000ull);
     assert(cpu.gpr[11]==0x7ffffffeull);
     assert(cpu.gpr[12]==1u);
-    uint64_t stored=0; assert(n64_bus_read64(&machine,0x308u,&stored));
+    uint64_t stored=0; assert(n64_bus_read64(&machine,0x300u,&stored));
     assert(stored==0x1122334455667788ull);
     n64_machine_destroy(&machine);rom_unload(&rom);unlink(path);
 }

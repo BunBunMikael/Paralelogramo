@@ -592,6 +592,33 @@ static void test_ri_registers(void)
     unlink(path);
 }
 
+
+static void test_sp_task_control_registers(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    uint32_t value = 0;
+    assert(n64_bus_write32(&machine, 0x04080000u, 0x123u));
+    assert(n64_bus_read32(&machine, 0x04080000u, &value));
+    assert(value == 0x120u); /* SP_PC is word-aligned within 4 KiB IMEM. */
+    assert(!machine.sp_task_pending);
+
+    assert(n64_bus_write32(&machine, 0x04040010u, 1u)); /* clear HALT */
+    assert(machine.sp_task_pending);
+    assert(n64_bus_read32(&machine, 0x04040010u, &value));
+    assert((value & 1u) == 0u);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_rdram_register_interface(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -736,6 +763,7 @@ int main(void)
     test_vr4300_tlb_translation();
     test_vr4300_unaligned_word_access();
     test_ri_registers();
+    test_sp_task_control_registers();
     test_rdram_register_interface();
     test_hle_boot_and_cic_detection();
     test_cic_6105_pif_challenge();

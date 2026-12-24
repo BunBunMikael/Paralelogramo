@@ -57,6 +57,10 @@ typedef struct {
     uint32_t mi_intr;
     uint32_t mi_intr_mask;
 
+    /* RSP task entry point and deferred execution request. */
+    uint32_t sp_pc;
+    bool sp_task_pending;
+
     /* RSP local memories and memory-mapped register files. */
     uint8_t sp_mem[N64_SP_MEM_SIZE];
     uint32_t sp_regs[8];

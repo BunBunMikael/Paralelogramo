@@ -91,3 +91,8 @@ The current code implements the libnx application shell, SD browser, ROM loading
 The selected RSP implementation reference is [libretro/parallel-rsp](https://github.com/libretro/parallel-rsp), pinned in `third_party/parallel-rsp` at `9ab776a2ce28899769c4f911403234cac62fc799`. It is dual-licensed under MIT or LGPLv3; the MIT license is included upstream.
 
 This is a source pin, not yet a linked component. The current upstream CMake target includes its JIT and GNU Lightning by default, and its public entry point is a plugin-style interface. Before integrating it, isolate the core execution state and host memory callbacks, choose the MIT license path, and remove the unnecessary JIT/Lightning dependency if a portable interpreter path can be used. Do not enable the upstream default build wholesale on Horizon.
+
+
+## RSP task handoff
+
+The machine now models the separate SP PC register at `0x04080000` and records an RSP task request when software clears SP HALT. This creates the control boundary needed to attach the pinned ParaLLEl-RSP execution core without coupling it to the VR4300 decoder. The request is currently latched only; no RSP task execution is connected yet.

@@ -7,6 +7,7 @@
 #define N64_RDRAM_REG_SIZE 0x00100000u
 #define N64_SP_MEM_BASE  0x04000000u
 #define N64_SP_REG_BASE  0x04040000u
+#define N64_SP_PC_BASE   0x04080000u
 #define N64_DPC_BASE     0x04100000u
 #define N64_MI_BASE      0x04300000u
 #define N64_VI_BASE      0x04400000u
@@ -380,6 +381,7 @@ static bool rdram_register_write(N64Machine *m,uint32_t address,uint32_t value)
 
 static bool read_register(const N64Machine *m, uint32_t address, uint32_t *value)
 {
+    if (address == N64_SP_PC_BASE) { *value = m->sp_pc & 0x0ffcu; return true; }
     if (in_range(address,N64_RDRAM_REG_BASE,N64_RDRAM_REG_SIZE)) return rdram_register_read(m,address,value);
     if (in_range(address, N64_MI_BASE, 0x10u)) {
         switch (address & 0x0fu) {
@@ -435,6 +437,7 @@ static bool read_register(const N64Machine *m, uint32_t address, uint32_t *value
 
 static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
 {
+    if (address == N64_SP_PC_BASE) { m->sp_pc = value & 0x0ffcu; return true; }
     if (in_range(address,N64_RDRAM_REG_BASE,N64_RDRAM_REG_SIZE)) return rdram_register_write(m,address,value);
     if (in_range(address, N64_MI_BASE, 0x10u)) {
         switch (address & 0x0fu) {
@@ -475,6 +478,7 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
             m->sp_regs[4] |= 0x04u;
             return sp_dma(m, false, value);
         case 4:
+            if ((value & (1u << 0)) && (m->sp_regs[4] & 0x01u)) m->sp_task_pending = true;
             if (value & (1u << 0)) m->sp_regs[4] &= ~0x01u;
             if (value & (1u << 1)) m->sp_regs[4] |= 0x01u;
             if (value & (1u << 2)) m->sp_regs[4] &= ~0x04u;

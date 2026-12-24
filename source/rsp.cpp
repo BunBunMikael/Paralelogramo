@@ -213,12 +213,49 @@ static bool execute_one(N64Machine *machine)
             break;
         case 0x20: result = (uint32_t)(int32_t)(int8_t)READ_MEM_U8(rsp_state.dmem, (a + (uint32_t)simm) & 0xfffu); write_rt = true; break;
         case 0x21: result = (uint32_t)(int32_t)(int16_t)READ_MEM_U16(rsp_state.dmem, (a + (uint32_t)simm) & 0xffeu); write_rt = true; break;
+        case 0x22: { /* LWL, big-endian word merge. */
+            uint32_t addr = (a + (uint32_t)simm) & 0x0fffu;
+            uint32_t word = READ_MEM_U32(rsp_state.dmem, addr & 0x0ffcu);
+            unsigned shift = (addr & 3u) * 8u;
+            uint32_t preserve = shift ? ((1u << shift) - 1u) : 0u;
+            result = (word << shift) | (b & preserve);
+            write_rt = true;
+            break;
+        }
         case 0x23: { uint32_t addr = (a + (uint32_t)simm) & 0xffcu; result = READ_MEM_U32(rsp_state.dmem, addr); write_rt = true; break; }
+        case 0x26: { /* LWR, big-endian word merge. */
+            uint32_t addr = (a + (uint32_t)simm) & 0x0fffu;
+            uint32_t word = READ_MEM_U32(rsp_state.dmem, addr & 0x0ffcu);
+            unsigned offset = addr & 3u;
+            unsigned shift = (3u - offset) * 8u;
+            uint32_t preserve = offset == 3u ? 0u : (0xffffffffu << ((offset + 1u) * 8u));
+            result = (word >> shift) | (b & preserve);
+            write_rt = true;
+            break;
+        }
         case 0x24: result = READ_MEM_U8(rsp_state.dmem, (a + (uint32_t)simm) & 0xfffu); write_rt = true; break;
         case 0x25: result = READ_MEM_U16(rsp_state.dmem, (a + (uint32_t)simm) & 0xffeu); write_rt = true; break;
         case 0x28: WRITE_MEM_U8(rsp_state.dmem, (a + (uint32_t)simm) & 0xfffu, (uint8_t)b); break;
         case 0x29: WRITE_MEM_U16(rsp_state.dmem, (a + (uint32_t)simm) & 0xffeu, (uint16_t)b); break;
+        case 0x2a: { /* SWL, big-endian word merge. */
+            uint32_t addr = (a + (uint32_t)simm) & 0x0fffu;
+            uint32_t aligned = addr & 0x0ffcu;
+            unsigned shift = (addr & 3u) * 8u;
+            uint32_t mask = 0xffffffffu >> shift;
+            uint32_t old = READ_MEM_U32(rsp_state.dmem, aligned);
+            WRITE_MEM_U32(rsp_state.dmem, aligned, (old & ~mask) | ((b >> shift) & mask));
+            break;
+        }
         case 0x2b: { uint32_t addr = (a + (uint32_t)simm) & 0xffcu; WRITE_MEM_U32(rsp_state.dmem, addr, b); break; }
+        case 0x2e: { /* SWR, big-endian word merge. */
+            uint32_t addr = (a + (uint32_t)simm) & 0x0fffu;
+            uint32_t aligned = addr & 0x0ffcu;
+            unsigned shift = (3u - (addr & 3u)) * 8u;
+            uint32_t mask = 0xffffffffu << shift;
+            uint32_t old = READ_MEM_U32(rsp_state.dmem, aligned);
+            WRITE_MEM_U32(rsp_state.dmem, aligned, (old & ~mask) | ((b << shift) & mask));
+            break;
+        }
         case 0x32: (void)execute_vector_memory(instruction, false); break;
         case 0x3a: (void)execute_vector_memory(instruction, true); break;
         default: break;

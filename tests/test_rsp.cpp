@@ -107,6 +107,37 @@ int main()
 
     n64_rsp_reset();
     memset(machine.sp_mem, 0, sizeof(machine.sp_mem));
+    assert(n64_bus_write32(&machine, 0x04000100u, 0x11223344u));
+    assert(n64_bus_write32(&machine, 0x04000110u, 0x11223344u));
+    assert(n64_bus_write32(&machine, 0x04000114u, 0x55667788u));
+    machine.sp_regs[4] = 0;
+    machine.sp_task_pending = true;
+    machine.sp_pc = 0;
+    /* LWL/LWR and SWL/SWR use big-endian merge semantics. */
+    machine.sp_mem[imem + 0] = i_type(0x09, 0, 8, 0x100);
+    machine.sp_mem[imem + 1] = i_type(0x0f, 0, 9, 0xaabb);
+    machine.sp_mem[imem + 2] = i_type(0x0d, 9, 9, 0xccdd);
+    machine.sp_mem[imem + 3] = r_type(9, 0, 10, 0x21);
+    machine.sp_mem[imem + 4] = i_type(0x22, 8, 10, 1);
+    machine.sp_mem[imem + 5] = r_type(9, 0, 11, 0x21);
+    machine.sp_mem[imem + 6] = i_type(0x26, 8, 11, 2);
+    machine.sp_mem[imem + 7] = i_type(0x2b, 0, 10, 0x120);
+    machine.sp_mem[imem + 8] = i_type(0x2b, 0, 11, 0x124);
+    machine.sp_mem[imem + 9] = i_type(0x09, 0, 8, 0x110);
+    machine.sp_mem[imem + 10] = i_type(0x2a, 8, 9, 1);
+    machine.sp_mem[imem + 11] = i_type(0x09, 0, 8, 0x114);
+    machine.sp_mem[imem + 12] = i_type(0x2e, 8, 9, 2);
+    machine.sp_mem[imem + 13] = 0x0000000du;
+    for (unsigned i = 0; i < 16 && !(machine.sp_regs[4] & 1u); i++)
+        n64_rsp_run_pending(&machine, 1u);
+    assert((machine.sp_regs[4] & 0x03u) == 0x03u);
+    assert(n64_bus_read32(&machine, 0x04000120u, &value) && value == 0x223344ddu);
+    assert(n64_bus_read32(&machine, 0x04000124u, &value) && value == 0xaa112233u);
+    assert(n64_bus_read32(&machine, 0x04000110u, &value) && value == 0x11aabbccu);
+    assert(n64_bus_read32(&machine, 0x04000114u, &value) && value == 0xbbccdd88u);
+
+    n64_rsp_reset();
+    memset(machine.sp_mem, 0, sizeof(machine.sp_mem));
     machine.sp_mem[0] = 0x00010002u;
     machine.sp_mem[1] = 0x00030004u;
     machine.sp_mem[2] = 0x00050006u;

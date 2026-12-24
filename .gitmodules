@@ -1,0 +1,6 @@
+[submodule "third_party/parallel-rdp"]
+	path = third_party/parallel-rdp
+	url = https://github.com/Themaister/parallel-rdp.git
+[submodule "third_party/parallel-rsp"]
+	path = third_party/parallel-rsp
+	url = https://github.com/libretro/parallel-rsp.git

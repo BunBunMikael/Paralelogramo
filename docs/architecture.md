@@ -83,7 +83,7 @@ These should be modeled behind the machine bus instead of implemented as ad-hoc 
 
 ## Current implementation boundary
 
-The current code implements the libnx application shell, SD browser, ROM loading/byte-order normalization, base 4 MiB RDRAM, cartridge ROM reads, the initial MI block, preliminary RCP register/DMA models, a partial VR4300 interpreter, and basic PIF Joybus controller status/read commands. The CPU is not yet connected to the frontend, and boot/CIC, complete CPU semantics, RSP, RDP/NVK, VI output, audio playback, and complete peripheral behavior remain outstanding. Save devices and Expansion Pak are deferred for the first test build.
+The current code implements the libnx application shell, SD browser, ROM loading/byte-order normalization, base 4 MiB RDRAM, cartridge ROM reads, the initial MI block, preliminary RCP register/DMA models, a partial VR4300 interpreter, and basic PIF Joybus controller status/read commands, and a PIF/CIC HLE boot entry point. The HLE path bypasses PIF ROM/IPL3 execution, identifies common CIC variants by IPL3 CRC, and implements the CIC-6105 challenge transform; it is not a cycle-accurate boot ROM replacement and is not yet connected to the frontend. Complete CPU semantics, RSP, RDP/NVK, VI output, audio playback, and complete peripheral behavior remain outstanding. Save devices and Expansion Pak are deferred for the first test build.
 
 
 ## RSP dependency pin

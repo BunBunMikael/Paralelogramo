@@ -37,11 +37,13 @@ Upstream: https://github.com/Themaister/parallel-rdp
 
 ## RSP: ParaLLEl-RSP
 
-Evaluate the ParaLLEl-RSP implementation separately from the RDP. It is a programmable signal processor, not the VR4300 CPU. The implementation's JIT and host-specific paths must be audited for AArch64/Horizon; a software interpreter or portable execution path is preferable to bringing in an unnecessary JIT dependency on the first pass.
+ParaLLEl-RSP is integrated separately from the RDP. It is a programmable signal processor, not the VR4300 CPU. The upstream JIT and debug-JIT paths require runtime code generation or external compiler/dynamic-library support, so the project bypasses those paths and dispatches scalar instructions in a Horizon-safe interpreter while reusing the pinned upstream vector arithmetic and vector load/store handlers. The upstream RSP core sources are built without GNU Lightning.
 
 The published Parallel-RSP repository provides an MIT license option as well as an LGPLv3 option. Prefer the MIT-licensed source subset where applicable. GNU Lightning is a separate dependency with its own licensing and host-architecture implications; do not bring it in unless the selected RSP execution path actually requires it.
 
 Reference: https://github.com/libretro/parallel-rsp
+
+The integration lives in `source/rsp.cpp`. It maps the shared word-backed SP DMEM/IMEM, CP0 SP/DPC register pointers, RSP DMA, BREAK/HALT state, and MI SP interrupt into the machine. The CPU scheduler advances the RSP at the initial 2:3 RSP-to-VR4300 clock ratio. This is an initial functional execution path, not yet cycle-accurate or conformance-validated. `tests/test_rsp.cpp` covers scalar arithmetic, branch delay, store-to-DMEM, and task completion.
 
 ## Main CPU: VR4300
 
@@ -76,7 +78,7 @@ These should be modeled behind the machine bus instead of implemented as ad-hoc 
 ## Test strategy
 
 1. Keep a reproducible devkitA64 NRO build available, but trigger it manually at substantial milestones rather than on every development commit.
-2. Add host-side tests for pure components where possible. Tests cover ROM byte-order normalization, RDRAM/cartridge bus access, MI interrupt-mask behavior, and a basic VR4300 integer instruction sequence.
+2. Add host-side tests for pure components where possible. Tests cover ROM byte-order normalization, RDRAM/cartridge and SP-local-memory bus access, MI interrupt-mask behavior, a basic VR4300 integer instruction sequence, and an RSP scalar task.
 3. Add public N64 CPU/RSP conformance ROMs before commercial-game testing.
 4. Test RDP conformance independently of full game boot.
 5. Add end-to-end boot tests with a small homebrew ROM before expanding compatibility.

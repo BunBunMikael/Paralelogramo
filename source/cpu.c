@@ -410,10 +410,10 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         break;
     case 0x02: c->delay_slot=true; c->branch_pc=old_pc; c->next_pc=(c->pc&0xfffffffff0000000ull)|((uint64_t)(ins&0x03ffffffu)<<2); break;
     case 0x03: c->gpr[31]=c->next_pc; c->delay_slot=true; c->branch_pc=old_pc; c->next_pc=(c->pc&0xfffffffff0000000ull)|((uint64_t)(ins&0x03ffffffu)<<2); break;
-    case 0x04: c->delay_slot=true; c->branch_pc=old_pc; if ((int32_t)a==(int32_t)b) c->next_pc=branch_target(c->pc,simm); break;
+    case 0x04: c->delay_slot=true; c->branch_pc=old_pc; if (a==b) c->next_pc=branch_target(c->pc,simm); break;
     case 0x05: c->delay_slot=true; c->branch_pc=old_pc; if (a!=b) c->next_pc=branch_target(c->pc,simm); break;
-    case 0x06: c->delay_slot=true; c->branch_pc=old_pc; if ((int64_t)a<=0) c->next_pc=c->pc+(simm<<2); break;
-    case 0x07: c->delay_slot=true; c->branch_pc=old_pc; if ((int64_t)a>0) c->next_pc=c->pc+(simm<<2); break;
+    case 0x06: c->delay_slot=true; c->branch_pc=old_pc; if ((int64_t)a<=0) c->next_pc=branch_target(c->pc,simm); break;
+    case 0x07: c->delay_slot=true; c->branch_pc=old_pc; if ((int64_t)a>0) c->next_pc=branch_target(c->pc,simm); break;
     case 0x08: { int32_t z; if (__builtin_add_overflow((int32_t)a,(int32_t)simm,&z)) {take_exception=true;exc=12;} else {result=sx32(z);write_rt=true;} break; }
     case 0x09: result=sx32((uint32_t)a+(uint32_t)simm); write_rt=true; break;
     case 0x0a: result=(int64_t)a<simm; write_rt=true; break;
@@ -439,7 +439,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
             unsigned cc_bit=cc==0u?23u:24u+cc;
             bool condition=((c->fcr31>>cc_bit)&1u)!=0;
             bool likely=(rt&2u)!=0, truth=(rt&1u)!=0;
-            if (condition==truth) { c->next_pc=c->pc+(simm<<2); c->delay_slot=true; c->branch_pc=old_pc; }
+            if (condition==truth) { c->next_pc=branch_target(c->pc,simm); c->delay_slot=true; c->branch_pc=old_pc; }
             else if (likely) c->pc+=4u;
         } else if (rs==16u || rs==17u || rs==20u || rs==21u) {
             if (!execute_cop1_arithmetic(c, ins)) take_exception=true;
@@ -454,10 +454,10 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         else if(rs==16&&fn==0x08){c->cp0[CP0_INDEX]=0x80000000u;for(unsigned i=0;i<32;i++){N64TlbEntry *e=&c->tlb[i];uint32_t mask=(e->page_mask&0x01ffe000u)|0x1fffu;if(((uint32_t)c->cp0[CP0_ENTRYHI]&~mask)==(e->entry_hi&~mask)&&(((e->entry_lo0&1u)&&(e->entry_lo1&1u))||(uint8_t)e->entry_hi==(uint8_t)c->cp0[CP0_ENTRYHI])){c->cp0[CP0_INDEX]=i;break;}}}
         else take_exception=true;
         break;
-    case 0x14: if ((int32_t)a==(int32_t)b) { c->next_pc=c->pc+(simm<<2); c->delay_slot=true; c->branch_pc=old_pc; } else c->pc+=4; break;
-    case 0x15: if ((int32_t)a!=(int32_t)b) { c->next_pc=c->pc+(simm<<2); c->delay_slot=true; c->branch_pc=old_pc; } else c->pc+=4; break;
-    case 0x16: if ((int64_t)a<=0) { c->next_pc=c->pc+(simm<<2); c->delay_slot=true; c->branch_pc=old_pc; } else c->pc+=4; break;
-    case 0x17: if ((int64_t)a>0) { c->next_pc=c->pc+(simm<<2); c->delay_slot=true; c->branch_pc=old_pc; } else c->pc+=4; break;
+    case 0x14: if (a==b) { c->next_pc=branch_target(c->pc,simm); c->delay_slot=true; c->branch_pc=old_pc; } else c->pc+=4; break;
+    case 0x15: if (a!=b) { c->next_pc=branch_target(c->pc,simm); c->delay_slot=true; c->branch_pc=old_pc; } else c->pc+=4; break;
+    case 0x16: if ((int64_t)a<=0) { c->next_pc=branch_target(c->pc,simm); c->delay_slot=true; c->branch_pc=old_pc; } else c->pc+=4; break;
+    case 0x17: if ((int64_t)a>0) { c->next_pc=branch_target(c->pc,simm); c->delay_slot=true; c->branch_pc=old_pc; } else c->pc+=4; break;
     case 0x18: { int64_t z; if (__builtin_add_overflow((int64_t)a,simm,&z)) {take_exception=true;exc=12;} else {result=(uint64_t)z;write_rt=true;} break; }
     case 0x19: result=a+(uint64_t)simm; write_rt=true; break;
     case 0x1a: case 0x1b: { /* LDL/LDR */

@@ -25,9 +25,7 @@ This is the integration pattern to adapt. We are not importing ares's N64 core, 
 
 ## Switch graphics backend
 
-The pinned renderer is a Vulkan compute implementation. Its documented requirements include Vulkan 1.1, 8-bit and 16-bit storage support, and (for the direct-RDRAM integration path) `VK_EXT_external_memory_host`. The extension has a staging-buffer fallback in upstream versions, but that changes the memory-sharing/performance model.
-
-Do not assume that a native Horizon/libnx application has a usable Vulkan 1.1 implementation. Before wiring this dependency into the NRO link, establish whether the Switch runtime and available driver expose the required Vulkan API and shader features. If they do not, keep the RDP frontend contract and evaluate a Deko3D backend for the same ParaLLEl-RDP RDP implementation. Do not replace the RDP implementation with a different renderer merely because the Vulkan backend is unavailable.
+The selected target is ParaLLEl-RDP running through NVK on Switch. The compatibility work must check the pinned renderer's actual Vulkan feature requirements against the NVK implementation: Vulkan API level, compute pipelines, shader capabilities, 8/16-bit storage, image formats, synchronization, and external-memory behavior. Do not assume feature support; verify it against NVK's exposed capabilities and adapt the integration where possible. NVK remains the selected backend, and ParaLLEl-RDP remains the selected RDP implementation. Do not substitute Deko3D or a different renderer.
 
 ## Current integration status
 

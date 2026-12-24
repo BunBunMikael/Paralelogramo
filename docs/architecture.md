@@ -61,7 +61,7 @@ The machine layer will own:
 - Device event scheduling and synchronization between CPU, RSP, RDP, VI, and AI.
 - Cartridge ROM mapping, PIF/boot behavior, and save-device selection.
 
-The first milestone should boot a known homebrew/test ROM and validate CPU execution, memory access, and interrupts before attempting commercial-game compatibility.
+The first test build is intended to boot and run a known homebrew/test ROM with CPU, RSP, RDP, controller, audio, video, boot/CIC, timing, and core RCP devices integrated. Save-device emulation and Expansion Pak are explicitly deferred. Do not trigger that first build until the checklist in `docs/first-test-build.md` is complete.
 
 ## Remaining devices
 
@@ -83,7 +83,7 @@ These should be modeled behind the machine bus instead of implemented as ad-hoc 
 
 ## Current implementation boundary
 
-The current code implements the libnx application shell, SD browser, ROM loading/byte-order normalization, base 4 MiB RDRAM, cartridge ROM reads, and the initial MI mode/version/interrupt/mask registers. MI interrupt sources can be raised/cleared and are aggregated through the mask into a CPU-pending state. It is not yet a complete N64 bus. VR4300 execution, the remaining RCP MMIO/registers and devices, RSP, RDP integration, audio, boot/PIF/CIC behavior, and save devices remain unimplemented.
+The current code implements the libnx application shell, SD browser, ROM loading/byte-order normalization, base 4 MiB RDRAM, cartridge ROM reads, the initial MI block, preliminary RCP register/DMA models, a partial VR4300 interpreter, and basic PIF Joybus controller status/read commands. The CPU is not yet connected to the frontend, and boot/CIC, complete CPU semantics, RSP, RDP/NVK, VI output, audio playback, and complete peripheral behavior remain outstanding. Save devices and Expansion Pak are deferred for the first test build.
 
 
 ## RSP dependency pin

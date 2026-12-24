@@ -1,0 +1,243 @@
+#include "cpu.h"
+
+#include <limits.h>
+#include <string.h>
+
+#define OP(i) ((i) >> 26)
+#define RS(i) (((i) >> 21) & 31u)
+#define RT(i) (((i) >> 16) & 31u)
+#define RD(i) (((i) >> 11) & 31u)
+#define SA(i) (((i) >> 6) & 31u)
+#define FN(i) ((i) & 63u)
+#define IMM(i) ((int16_t)((i) & 0xffffu))
+#define UIMM(i) ((uint16_t)((i) & 0xffffu))
+
+enum {
+    CP0_BADVADDR = 8, CP0_COUNT = 9, CP0_ENTRYHI = 10,
+    CP0_COMPARE = 11, CP0_STATUS = 12, CP0_CAUSE = 13,
+    CP0_EPC = 14, CP0_PRID = 15, CP0_CONFIG = 16,
+    CP0_LLADDR = 17, CP0_WATCHLO = 18, CP0_WATCHHI = 19,
+    CP0_XCONTEXT = 20, CP0_ERROREPC = 30
+};
+
+static uint64_t sx32(uint32_t v) { return (uint64_t)(int64_t)(int32_t)v; }
+static uint64_t sx16(uint16_t v) { return (uint64_t)(int64_t)(int16_t)v; }
+static uint64_t sx8(uint8_t v) { return (uint64_t)(int64_t)(int8_t)v; }
+
+static void exception(N64Cpu *c, unsigned code, uint64_t bad)
+{
+    c->cp0[CP0_BADVADDR] = bad;
+    c->cp0[CP0_CAUSE] = (c->cp0[CP0_CAUSE] & ~0x7cu) | ((uint64_t)code << 2);
+    if (!(c->cp0[CP0_STATUS] & 2u)) {
+        c->cp0[CP0_EPC] = c->pc;
+        c->cp0[CP0_STATUS] |= 2u;
+    }
+    c->pc = (c->cp0[CP0_STATUS] & (1ull << 22))
+        ? 0xffffffffbfc00380ull : 0xffffffff80000180ull;
+    c->next_pc = c->pc + 4;
+}
+
+void n64_cpu_reset(N64Cpu *cpu)
+{
+    memset(cpu, 0, sizeof(*cpu));
+    cpu->pc = 0xffffffffbfc00000ull;
+    cpu->next_pc = cpu->pc + 4;
+    cpu->cp0[CP0_PRID] = 0x00000b00u;
+    cpu->cp0[CP0_CONFIG] = 0x0006e463u;
+    cpu->cp0[CP0_STATUS] = 0x34000000u;
+}
+
+static bool read_mem(N64Machine *m, uint64_t a, unsigned size, uint64_t *v)
+{
+    uint32_t p = (uint32_t)a;
+    if (size > 1 && (p & (size - 1))) return false;
+    if (size == 1) { uint8_t x; if (!n64_bus_read8(m,p,&x)) return false; *v=x; return true; }
+    if (size == 2) { uint16_t x; if (!n64_bus_read16(m,p,&x)) return false; *v=x; return true; }
+    if (size == 4) { uint32_t x; if (!n64_bus_read32(m,p,&x)) return false; *v=x; return true; }
+    return n64_bus_read64(m,p,v);
+}
+
+static bool write_mem(N64Machine *m, uint64_t a, unsigned size, uint64_t v)
+{
+    uint32_t p = (uint32_t)a;
+    if (size > 1 && (p & (size - 1))) return false;
+    if (size == 1) return n64_bus_write8(m,p,(uint8_t)v);
+    if (size == 2) return n64_bus_write16(m,p,(uint16_t)v);
+    if (size == 4) return n64_bus_write32(m,p,(uint32_t)v);
+    return n64_bus_write64(m,p,v);
+}
+
+bool n64_cpu_step(N64Cpu *c, N64Machine *m)
+{
+    if (!c || !m || c->halted) return false;
+
+    uint64_t raw;
+    if (!read_mem(m,c->pc,4,&raw)) {
+        exception(c,6,c->pc);
+        return false;
+    }
+
+    uint32_t ins=(uint32_t)raw;
+    unsigned op=OP(ins), rs=RS(ins), rt=RT(ins), rd=RD(ins), sa=SA(ins), fn=FN(ins);
+    uint64_t a=c->gpr[rs], b=c->gpr[rt], result=0;
+    int64_t simm=IMM(ins);
+    uint64_t address=a+(uint64_t)simm;
+    uint64_t old_pc=c->pc;
+    c->pc=c->next_pc;
+    c->next_pc+=4;
+    bool write_rt=false, write_rd=false, take_exception=false;
+    unsigned exc=10;
+    uint64_t bad=0;
+
+    switch(op) {
+    case 0x00:
+        switch(fn) {
+        case 0x00: result=sx32((uint32_t)b << sa); write_rd=true; break;
+        case 0x02: result=sx32((uint32_t)b >> sa); write_rd=true; break;
+        case 0x03: result=sx32((uint32_t)((int32_t)b >> sa)); write_rd=true; break;
+        case 0x04: result=sx32((uint32_t)b << (a & 31)); write_rd=true; break;
+        case 0x06: result=sx32((uint32_t)b >> (a & 31)); write_rd=true; break;
+        case 0x07: result=sx32((uint32_t)((int32_t)b >> (a & 31))); write_rd=true; break;
+        case 0x08: c->next_pc=a; break;
+        case 0x09: result=c->pc; write_rd=true; c->next_pc=a; break;
+        case 0x0c: take_exception=true; exc=8; break;
+        case 0x0d: take_exception=true; exc=9; break;
+        case 0x10: result=c->hi; write_rd=true; break;
+        case 0x11: c->hi=a; break;
+        case 0x12: result=c->lo; write_rd=true; break;
+        case 0x13: c->lo=a; break;
+        case 0x18: { int64_t x=(int32_t)a,y=(int32_t)b,z=x*y; c->lo=sx32((uint32_t)z); c->hi=sx32((uint32_t)((uint64_t)z>>32)); break; }
+        case 0x19: { uint64_t z=(uint64_t)(uint32_t)a*(uint32_t)b; c->lo=sx32((uint32_t)z); c->hi=sx32((uint32_t)(z>>32)); break; }
+        case 0x1a: if ((int32_t)b) { c->lo=sx32((uint32_t)((int32_t)a/(int32_t)b)); c->hi=sx32((uint32_t)((int32_t)a%(int32_t)b)); } break;
+        case 0x1b: if ((uint32_t)b) { c->lo=sx32((uint32_t)a/(uint32_t)b); c->hi=sx32((uint32_t)a%(uint32_t)b); } break;
+        case 0x20: case 0x22: { int32_t z; if (__builtin_add_overflow((int32_t)a,(int32_t)b,&z)) {take_exception=true;exc=12;} else {result=sx32((uint32_t)z);write_rd=true;} break; }
+        case 0x21: result=sx32((uint32_t)a+(uint32_t)b); write_rd=true; break;
+        case 0x23: result=a+b; write_rd=true; break;
+        case 0x24: result=a&b; write_rd=true; break;
+        case 0x25: result=a|b; write_rd=true; break;
+        case 0x26: result=a^b; write_rd=true; break;
+        case 0x27: result=~(a|b); write_rd=true; break;
+        case 0x2a: result=(int64_t)a<(int64_t)b; write_rd=true; break;
+        case 0x2b: result=a<b; write_rd=true; break;
+        case 0x2c: case 0x2e: { int64_t z; if (__builtin_add_overflow((int64_t)a,(int64_t)b,&z)) {take_exception=true;exc=12;} else {result=(uint64_t)z;write_rd=true;} break; }
+        case 0x2d: result=a+b; write_rd=true; break;
+        case 0x2f: result=a-b; write_rd=true; break;
+        case 0x30: if ((int32_t)a >= (int32_t)b) {take_exception=true;exc=13;} break;
+        case 0x34: if ((int64_t)a >= (int64_t)b) {take_exception=true;exc=13;} break;
+        case 0x2f+1: break;
+        case 0x38: result=b<<sa; write_rd=true; break;
+        case 0x3a: result=b>>sa; write_rd=true; break;
+        case 0x3b: result=(uint64_t)((int64_t)b>>sa); write_rd=true; break;
+        case 0x3c: result=b<<(sa+32); write_rd=true; break;
+        case 0x3e: result=b>>(sa+32); write_rd=true; break;
+        case 0x3f: result=(uint64_t)((int64_t)b>>(sa+32)); write_rd=true; break;
+        default: take_exception=true; break;
+        }
+        break;
+    case 0x01:
+        if ((rt==0 && (int64_t)a<0)||(rt==1 && (int64_t)a>=0)||
+            (rt==16 && (int64_t)a<0)||(rt==17 && (int64_t)a>=0)) {
+            if (rt>=16) c->gpr[31]=c->pc;
+            c->next_pc=c->pc+(simm<<2);
+        }
+        break;
+    case 0x02: c->next_pc=(c->pc&0xfffffffff0000000ull)|((uint64_t)(ins&0x03ffffffu)<<2); break;
+    case 0x03: c->gpr[31]=c->pc; c->next_pc=(c->pc&0xfffffffff0000000ull)|((uint64_t)(ins&0x03ffffffu)<<2); break;
+    case 0x04: if ((int32_t)a==(int32_t)b) c->next_pc=c->pc+(simm<<2); break;
+    case 0x05: if ((int32_t)a!=(int32_t)b) c->next_pc=c->pc+(simm<<2); break;
+    case 0x06: if ((int64_t)a<=0) c->next_pc=c->pc+(simm<<2); break;
+    case 0x07: if ((int64_t)a>0) c->next_pc=c->pc+(simm<<2); break;
+    case 0x08: { int32_t z; if (__builtin_add_overflow((int32_t)a,(int32_t)simm,&z)) {take_exception=true;exc=12;} else {result=sx32(z);write_rt=true;} break; }
+    case 0x09: result=sx32((uint32_t)a+(uint32_t)simm); write_rt=true; break;
+    case 0x0a: result=(int64_t)a<simm; write_rt=true; break;
+    case 0x0b: result=a<(uint64_t)simm; write_rt=true; break;
+    case 0x0c: result=a&UIMM(ins); write_rt=true; break;
+    case 0x0d: result=a|UIMM(ins); write_rt=true; break;
+    case 0x0e: result=a^UIMM(ins); write_rt=true; break;
+    case 0x0f: result=sx32((uint32_t)UIMM(ins)<<16); write_rt=true; break;
+    case 0x10:
+        if (rs==0) { result=c->cp0[rd]; write_rt=true; }
+        else if (rs==4) c->cp0[rd]=b;
+        else if (rs==16 && fn==0x18) {
+            c->pc=c->cp0[CP0_EPC]; c->next_pc=c->pc+4;
+            c->cp0[CP0_STATUS]&=~2ull;
+        } else if (rs==16 && (fn==0x01 || fn==0x02 || fn==0x06 || fn==0x08)) {
+            /* TLB operations are wired into the machine bus in the next core layer. */
+            take_exception=true;
+        } else take_exception=true;
+        break;
+    case 0x14: if ((int32_t)a==(int32_t)b) c->next_pc=c->pc+(simm<<2); else c->pc+=4; break;
+    case 0x15: if ((int32_t)a!=(int32_t)b) c->next_pc=c->pc+(simm<<2); else c->pc+=4; break;
+    case 0x16: if ((int64_t)a<=0) c->next_pc=c->pc+(simm<<2); else c->pc+=4; break;
+    case 0x17: if ((int64_t)a>0) c->next_pc=c->pc+(simm<<2); else c->pc+=4; break;
+    case 0x18: result=a+(uint64_t)simm; write_rt=true; break;
+    case 0x19: result=a+(uint64_t)simm; write_rt=true; break;
+    case 0x1a: case 0x1b: take_exception=true; break;
+    case 0x1c:
+        switch(fn) {
+        case 0x00: { __uint128_t z=(__uint128_t)a*b; c->lo=(uint64_t)z;c->hi=(uint64_t)(z>>64);break; }
+        case 0x02: { __int128_t z=(__int128_t)(int64_t)a*(int64_t)b;c->lo=(uint64_t)z;c->hi=(uint64_t)(z>>64);break; }
+        case 0x20: result=a+b;write_rd=true;break;
+        case 0x21: result=a+b;write_rd=true;break;
+        case 0x24: result=a-b;write_rd=true;break;
+        case 0x25: result=a-b;write_rd=true;break;
+        case 0x2c: result=(int64_t)a<(int64_t)b;write_rd=true;break;
+        case 0x2d: result=a<b;write_rd=true;break;
+        default: take_exception=true;break;
+        } break;
+    case 0x20: case 0x24: case 0x30: case 0x34: {
+        unsigned n=(op==0x20||op==0x24)?1:4;
+        if (!read_mem(m,address,n,&result)) {take_exception=true;exc=4;bad=address;break;}
+        if (op==0x20) result=sx8((uint8_t)result);
+        if (op==0x24) result=(uint8_t)result;
+        if (op==0x30) { c->llbit=true;c->ll_address=address&~7ull;result=sx32((uint32_t)result); }
+        write_rt=true; break;
+    }
+    case 0x21: case 0x25: {
+        if (!read_mem(m,address,2,&result)) {take_exception=true;exc=4;bad=address;break;}
+        result=op==0x21?sx16((uint16_t)result):(uint16_t)result;write_rt=true;break;
+    }
+    case 0x23: case 0x27: case 0x37: {
+        if (!read_mem(m,address,4,&result)) {take_exception=true;exc=4;bad=address;break;}
+        result=op==0x23?sx32((uint32_t)result):(uint32_t)result;write_rt=true;break;
+    }
+    case 0x1f: /* SPECIAL3 subset */
+        if (fn==0x00) { unsigned pos=SA(ins), size=RD(ins)+1; uint64_t mask=size>=64?~0ull:((1ull<<size)-1); result=(uint32_t)((b>>pos)&mask); write_rt=true; }
+        else if (fn==0x04) { unsigned pos=SA(ins), size=RD(ins)+1; uint64_t mask=size>=64?~0ull:((1ull<<size)-1); uint32_t v=(uint32_t)((b&mask)<<pos); if(!n64_bus_write32(m,(uint32_t)address,v)){take_exception=true;exc=5;bad=address;} }
+        else take_exception=true;
+        break;
+    case 0x28: case 0x38: case 0x3c: case 0x3f:
+        if (!write_mem(m,address,op==0x28?1:op==0x38?4:8,b)) {take_exception=true;exc=5;bad=address;}
+        if(op==0x3c) { if(!c->llbit||c->ll_address!=(address&~7ull)) result=0; else result=write_mem(m,address,4,b)?1:0; c->llbit=false;write_rt=true; }
+        if(op==0x3f) { if(!c->llbit||c->ll_address!=(address&~7ull)) result=0; else result=write_mem(m,address,8,b)?1:0; c->llbit=false;write_rt=true; }
+        break;
+    case 0x29: case 0x2b: case 0x3d:
+        if (!write_mem(m,address,op==0x29?2:op==0x2b?4:8,b)) {take_exception=true;exc=5;bad=address;} break;
+    case 0x2f: /* CACHE */ break;
+    default: take_exception=true; break;
+    }
+
+    if (take_exception) {
+        c->pc=old_pc;
+        exception(c,exc,bad);
+        return false;
+    }
+    if (write_rt && rt) c->gpr[rt]=result;
+    if (write_rd && rd) c->gpr[rd]=result;
+    c->gpr[0]=0;
+    c->instructions++;
+    n64_machine_advance_cycles(m,1);
+    if ((c->cp0[CP0_STATUS]&1u) && n64_machine_cpu_interrupt_pending(m)) {
+        c->pc=old_pc;
+        exception(c,0,0);
+        return false;
+    }
+    c->cp0[CP0_COUNT]++;
+    return true;
+}
+
+void n64_cpu_run(N64Cpu *cpu, N64Machine *machine, uint32_t instruction_budget)
+{
+    while (instruction_budget-- && !cpu->halted)
+        (void)n64_cpu_step(cpu,machine);
+}

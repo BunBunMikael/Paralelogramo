@@ -1,0 +1,20 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "machine.h"
+
+typedef struct {
+    uint64_t gpr[32];
+    uint64_t hi, lo;
+    uint64_t pc, next_pc;
+    uint64_t cp0[32];
+    uint64_t ll_address;
+    bool llbit;
+    bool halted;
+    uint64_t instructions;
+} N64Cpu;
+
+void n64_cpu_reset(N64Cpu *cpu);
+bool n64_cpu_step(N64Cpu *cpu, N64Machine *machine);
+void n64_cpu_run(N64Cpu *cpu, N64Machine *machine, uint32_t instruction_budget);

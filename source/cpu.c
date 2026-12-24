@@ -616,8 +616,11 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     c->gpr[0]=0;
     c->instructions++;
     n64_machine_advance_cycles(m,1);
-    c->cp0[CP0_COUNT]=(uint32_t)(c->cp0[CP0_COUNT]+1u);
-    if ((uint32_t)c->cp0[CP0_COUNT] == (uint32_t)c->cp0[CP0_COMPARE])
+    c->count_cycle_remainder ^= 1u;
+    if (!c->count_cycle_remainder)
+        c->cp0[CP0_COUNT] = (uint32_t)c->cp0[CP0_COUNT] + 1u;
+    if (!c->count_cycle_remainder &&
+        (uint32_t)c->cp0[CP0_COUNT] == (uint32_t)c->cp0[CP0_COMPARE])
         c->cp0[CP0_CAUSE] |= 1ull<<15;
     if (n64_machine_cpu_interrupt_pending(m))
         c->cp0[CP0_CAUSE] |= 1ull<<10;

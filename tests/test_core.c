@@ -494,6 +494,38 @@ static void test_vr4300_cop1_arithmetic(void)
     unlink(path);
 }
 
+static void test_vr4300_count_compare_divider(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    N64Cpu cpu;
+    n64_cpu_reset(&cpu);
+    cpu.pc = 0xffffffff80000100ull;
+    cpu.next_pc = cpu.pc + 4u;
+    cpu.cp0[11] = 2u; /* Compare */
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(cpu.cp0[9] == 0u); /* Count advances once per two CPU cycles. */
+    assert(!(cpu.cp0[13] & (1ull << 15)));
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(cpu.cp0[9] == 1u);
+    assert(!(cpu.cp0[13] & (1ull << 15)));
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(cpu.cp0[9] == 1u);
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(cpu.cp0[9] == 2u);
+    assert(cpu.cp0[13] & (1ull << 15));
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_vr4300_64bit_branch_comparisons(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -945,6 +977,7 @@ int main(void)
     test_vi_and_ai_timing();
     test_vr4300_integer_execution();
     test_vr4300_64bit_branch_comparisons();
+    test_vr4300_count_compare_divider();
     test_vr4300_delay_slot_exception();
     test_vr4300_64bit_arithmetic_and_lld_scd();
     test_vr4300_ll_sc_exact_address_reservation();

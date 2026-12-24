@@ -20,6 +20,7 @@ typedef struct {
     uint64_t branch_pc;
     bool halted;
     uint64_t instructions;
+    uint8_t count_cycle_remainder;
 } N64Cpu;
 
 void n64_cpu_reset(N64Cpu *cpu);

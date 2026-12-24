@@ -25,6 +25,7 @@ enum {
 static uint64_t sx32(uint32_t v) { return (uint64_t)(int64_t)(int32_t)v; }
 static uint64_t sx16(uint16_t v) { return (uint64_t)(int64_t)(int16_t)v; }
 static uint64_t sx8(uint8_t v) { return (uint64_t)(int64_t)(int8_t)v; }
+static uint64_t branch_target(uint64_t pc, int64_t displacement) { return pc + (uint64_t)(displacement * 4); }
 
 /* The R4300 exposes two FPR layouts selected by Status.FR. In FR=0,
  * single-precision registers are the low/high words of an even FPR pair,
@@ -66,6 +67,7 @@ static void exception(N64Cpu *c, unsigned code, uint64_t bad, bool in_delay_slot
                                ((bad >> 9) & 0x7ffffff0ull);
         c->cp0[CP0_ENTRYHI] = (c->cp0[CP0_ENTRYHI] & 0xffu) | (bad & 0xffffe000ull);
     }
+    c->llbit = false;
     c->cp0[CP0_CAUSE] = (c->cp0[CP0_CAUSE] & ~0x8000007cull) | ((uint64_t)code << 2);
     if (in_delay_slot) c->cp0[CP0_CAUSE] |= 0x80000000ull;
     if (!(c->cp0[CP0_STATUS] & 2u)) {
@@ -271,7 +273,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         if ((rt==0 && (int64_t)a<0)||(rt==1 && (int64_t)a>=0)||
             (rt==16 && (int64_t)a<0)||(rt==17 && (int64_t)a>=0)) {
             if (rt>=16) c->gpr[31]=c->next_pc;
-            c->next_pc=c->pc+(simm<<2);
+            c->next_pc=branch_target(c->pc,simm);
             c->delay_slot=true; c->branch_pc=old_pc;
         } else if (rt==0 || rt==1 || rt==16 || rt==17) { c->delay_slot=true; c->branch_pc=old_pc; }
         break;
@@ -361,7 +363,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         if (!read_mem(c,m,address,n,&result,&exc)) {take_exception=true;bad=address;break;}
         if (op==0x20) result=sx8((uint8_t)result);
         if (op==0x24) result=(uint8_t)result;
-        if (op==0x30) { c->llbit=true;c->ll_address=address&~7ull;result=sx32((uint32_t)result); }
+        if (op==0x30) { c->llbit=true;c->ll_address=address;result=sx32((uint32_t)result); }
         write_rt=true; break;
     }
     case 0x21: case 0x25: {
@@ -423,7 +425,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     }
     case 0x38: case 0x3c: {
         unsigned n=op==0x38?4:8;
-        if (!c->llbit || c->ll_address!=(address&~7ull)) result=0;
+        if (!c->llbit || c->ll_address!=address) result=0;
         else {
             unsigned store_fault=5;
             if (!write_mem(c,m,address,n,b,&store_fault)) {

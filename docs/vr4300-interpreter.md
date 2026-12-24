@@ -10,3 +10,8 @@ The implementation is a native C adaptation, not a wholesale import of ares's fr
 ## Recent ISA corrections
 
 The interpreter now decodes the MIPS III 64-bit multiply/divide operations as SPECIAL functions (DMULT, DMULTU, DDIV, DDIVU), distinguishes trapping DADD/DSUB from non-trapping DADDU/DSUBU, and implements LLD reservation setup. The R4300 SPECIAL2 opcode space is treated as reserved rather than being populated with non-R4300 operations. These changes have regression cases in the host test suite; the suite has not yet been executed.
+
+
+## Branch displacement and LL/SC bookkeeping
+
+Branch target calculation now avoids left-shifting negative signed immediates, which is undefined behavior in C. LL/SC reservations are tracked against the exact effective address rather than an 8-byte-masked address, and exception entry clears the reservation. This is a conservative interpreter-level correction; reservation invalidation by all intervening bus writes and the exact hardware reservation granule still require a full coherence audit.

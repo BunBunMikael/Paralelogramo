@@ -1,5 +1,4 @@
 #include <cassert>
-#include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -94,17 +93,17 @@ int main()
     machine.sp_mem[imem + 9] = r_type(0, 0, 13, 0x10); /* mfhi */
     machine.sp_mem[imem + 10] = i_type(0x2b, 0, 12, 8);
     machine.sp_mem[imem + 11] = i_type(0x2b, 0, 13, 12);
-    machine.sp_mem[imem + 12] = 0x0000000du;
+    machine.sp_mem[imem + 12] = i_type(0x23, 0, 14, 4);  /* LW r14,4(r0). */
+    machine.sp_mem[imem + 13] = i_type(0x2b, 0, 14, 16); /* SW r14,16(r0). */
+    machine.sp_mem[imem + 14] = 0x0000000du;
     for (unsigned i = 0; i < 16 && !(machine.sp_regs[4] & 1u); i++)
         n64_rsp_run_pending(&machine, 1u);
     uint32_t value = 0;
     assert(n64_bus_read32(&machine, 0x04000000u, &value) && value == 0xffffffebu);
-    assert(n64_bus_read32(&machine, 0x04000004u, &value));
-    fprintf(stderr, "RSP HI debug: value=%08x sp_mem[1]=%08x pc=%08x status=%08x\\n",
-            value, machine.sp_mem[1], machine.sp_pc, machine.sp_regs[4]);
-    assert(value == 0xffffffffu);
+    assert(n64_bus_read32(&machine, 0x04000004u, &value) && value == 0xffffffffu);
     assert(n64_bus_read32(&machine, 0x04000008u, &value) && value == 0xfffffffeu);
     assert(n64_bus_read32(&machine, 0x0400000cu, &value) && value == 0xffffffffu);
+    assert(n64_bus_read32(&machine, 0x04000010u, &value) && value == 0xffffffffu);
 
     n64_rsp_reset();
     free(machine.rdram);

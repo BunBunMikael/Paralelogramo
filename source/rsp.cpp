@@ -1,7 +1,6 @@
 #include "rsp.h"
 
 #include <stdint.h>
-#include <cstdio>
 #include <string.h>
 
 #include "state.hpp"
@@ -168,14 +167,14 @@ static bool execute_one(N64Machine *machine)
             case 0x2b: result = a < b; write_rd = true; break;
             case 0x0a: if (b == 0) { result = a; write_rd = true; } break;
             case 0x0b: if (b != 0) { result = a; write_rd = true; } break;
-            case 0x10: result = rsp_hi; write_rd = true; std::fprintf(stderr, "MFHI rd=%u hi=%08x\\n", rd, rsp_hi); break; /* MFHI */
+            case 0x10: result = rsp_hi; write_rd = true; break; /* MFHI */
             case 0x11: rsp_hi = a; break;                       /* MTHI */
             case 0x12: result = rsp_lo; write_rd = true; break; /* MFLO */
             case 0x13: rsp_lo = a; break;                       /* MTLO */
             case 0x18: { /* MULT */
                 int64_t product = (int64_t)(int32_t)a * (int64_t)(int32_t)b;
                 rsp_lo = (uint32_t)product;
-                rsp_hi = (uint32_t)((uint64_t)product >> 32); std::fprintf(stderr, "MULT a=%08x b=%08x product=%016llx hi=%08x lo=%08x\\n", a, b, (unsigned long long)product, rsp_hi, rsp_lo);
+                rsp_hi = (uint32_t)((uint64_t)product >> 32);
                 break;
             }
             case 0x19: { /* MULTU */
@@ -258,12 +257,12 @@ static bool execute_one(N64Machine *machine)
             break;
         case 0x20: result = (uint32_t)(int32_t)(int8_t)READ_MEM_U8(rsp_state.dmem, (a + (uint32_t)simm) & 0xfffu); write_rt = true; break;
         case 0x21: result = (uint32_t)(int32_t)(int16_t)READ_MEM_U16(rsp_state.dmem, (a + (uint32_t)simm) & 0xffeu); write_rt = true; break;
-        case 0x23: result = READ_MEM_U32(rsp_state.dmem, (a + (uint32_t)simm) & 0xffcu); write_rt = true; break;
+        case 0x23: { uint32_t addr = (a + (uint32_t)simm) & 0xffcu; result = READ_MEM_U32(rsp_state.dmem, addr); write_rt = true; break; }
         case 0x24: result = READ_MEM_U8(rsp_state.dmem, (a + (uint32_t)simm) & 0xfffu); write_rt = true; break;
         case 0x25: result = READ_MEM_U16(rsp_state.dmem, (a + (uint32_t)simm) & 0xffeu); write_rt = true; break;
         case 0x28: WRITE_MEM_U8(rsp_state.dmem, (a + (uint32_t)simm) & 0xfffu, (uint8_t)b); break;
         case 0x29: WRITE_MEM_U16(rsp_state.dmem, (a + (uint32_t)simm) & 0xffeu, (uint16_t)b); break;
-        case 0x2b: { unsigned addr = (a + (uint32_t)simm) & 0xffcu; std::fprintf(stderr, "SW rt=%u a=%08x b=%08x addr=%08x dmem=%p\\n", rt, a, b, addr, (void *)rsp_state.dmem); WRITE_MEM_U32(rsp_state.dmem, addr, b); std::fprintf(stderr, "SW after dmem[%u]=%08x\\n", addr >> 2, rsp_state.dmem[addr >> 2]); break; }
+        case 0x2b: { uint32_t addr = (a + (uint32_t)simm) & 0xffcu; WRITE_MEM_U32(rsp_state.dmem, addr, b); break; }
         case 0x32: (void)execute_vector_memory(instruction, false); break;
         case 0x3a: (void)execute_vector_memory(instruction, true); break;
         default: break;
@@ -271,7 +270,7 @@ static bool execute_one(N64Machine *machine)
     }
 
     if (write_rt && rt) rsp_state.sr[rt] = result;
-    if (write_rd && rd) { rsp_state.sr[rd] = result; std::fprintf(stderr, "COMMIT rd=%u result=%08x\\n", rd, result); }
+    if (write_rd && rd) rsp_state.sr[rd] = result;
     rsp_state.sr[0] = 0;
 
     if (had_delay) {

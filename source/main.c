@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <switch.h>
+#include <vulkan/vulkan.h>
 
 #include "browser.h"
 #include "machine.h"

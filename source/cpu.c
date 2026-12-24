@@ -738,7 +738,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         if (!read_mem(c,m,address,n,&result,&exc)) {take_exception=true;bad=address;break;}
         if (op==0x20) result=sx8((uint8_t)result);
         if (op==0x24) result=(uint8_t)result;
-        if (op==0x30) { c->llbit=true;c->ll_address=address;result=sx32((uint32_t)result); }
+        if (op==0x30) { uint32_t physical=0; (void)translate_address(c,address,false,&physical); c->llbit=true; c->ll_address=physical; c->ll_version=(physical<m->rdram_size&&m->rdram_write_versions)?m->rdram_write_versions[physical/N64_RDRAM_RESERVATION_GRANULE]:0; result=sx32((uint32_t)result); }
         write_rt=true; break;
     }
     case 0x21: case 0x25: {
@@ -770,7 +770,8 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     }
     case 0x34: { /* LLD */
         if (!read_mem(c,m,address,8,&result,&exc)) {take_exception=true;bad=address;break;}
-        c->llbit=true; c->ll_address=address&~7ull; write_rt=true; break;
+        { uint32_t physical=0; (void)translate_address(c,address,false,&physical); c->llbit=true; c->ll_address=physical; c->ll_version=(physical<m->rdram_size&&m->rdram_write_versions)?m->rdram_write_versions[physical/N64_RDRAM_RESERVATION_GRANULE]:0; }
+        write_rt=true; break;
     }
     case 0x1f: /* SPECIAL3 subset */
         if (fn==0x00) { unsigned pos=SA(ins), size=RD(ins)+1; uint64_t mask=size>=64?~0ull:((1ull<<size)-1); result=(uint32_t)((b>>pos)&mask); write_rt=true; }
@@ -800,12 +801,29 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     }
     case 0x38: case 0x3c: {
         unsigned n=op==0x38?4:8;
-        if (!c->llbit || c->ll_address!=address) result=0;
-        else {
-            unsigned store_fault=5;
-            if (!write_mem(c,m,address,n,b,&store_fault)) {
-                take_exception=true; exc=store_fault; bad=address;
-            } else result=1;
+        if (address & (n - 1u)) {
+            take_exception=true; exc=5; bad=address;
+        } else {
+            uint32_t physical=0;
+            int translation=translate_address(c,address,true,&physical);
+            if (translation<=0) {
+                unsigned store_fault=5;
+                if (!write_mem(c,m,address,n,b,&store_fault)) {
+                    take_exception=true; exc=store_fault; bad=address;
+                }
+            } else {
+                uint32_t version=(physical<m->rdram_size&&m->rdram_write_versions)
+                    ? m->rdram_write_versions[physical/N64_RDRAM_RESERVATION_GRANULE] : 0;
+                bool reserved=c->llbit && c->ll_address==physical &&
+                              physical<m->rdram_size && c->ll_version==version;
+                if (!reserved) result=0;
+                else {
+                    unsigned store_fault=5;
+                    if (!write_mem(c,m,address,n,b,&store_fault)) {
+                        take_exception=true; exc=store_fault; bad=address;
+                    } else result=1;
+                }
+            }
         }
         c->llbit=false; write_rt=true; break;
     }

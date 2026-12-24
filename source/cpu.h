@@ -16,6 +16,7 @@ typedef struct {
     uint64_t cp0[32];
     N64TlbEntry tlb[32];
     uint64_t ll_address;
+    uint32_t ll_version;
     bool llbit;
     bool delay_slot;
     uint64_t branch_pc;

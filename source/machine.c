@@ -32,6 +32,21 @@ static bool in_range(uint32_t address, uint32_t base, uint32_t size)
     return address >= base && address < base + size;
 }
 
+static void mark_rdram_write(N64Machine *m, uint32_t address, size_t length)
+{
+    if (!m || !m->rdram_write_versions || !length || address >= m->rdram_size)
+        return;
+    size_t end = (size_t)address + length - 1u;
+    if (end >= m->rdram_size)
+        end = m->rdram_size - 1u;
+    size_t first = address / N64_RDRAM_RESERVATION_GRANULE;
+    size_t last = end / N64_RDRAM_RESERVATION_GRANULE;
+    for (size_t i = first; i <= last && i < m->rdram_write_version_count; i++) {
+        if (++m->rdram_write_versions[i] == 0)
+            m->rdram_write_versions[i] = 1;
+    }
+}
+
 static uint32_t load_be32(const uint8_t *p)
 {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
@@ -155,6 +170,7 @@ static bool rdram_copy_from_cart(N64Machine *m, uint32_t dram, uint32_t cart,
         return false;
 
     memcpy(m->rdram + dram, m->rom->data + offset, length);
+    mark_rdram_write(m, dram, length);
     return true;
 }
 
@@ -180,6 +196,9 @@ static bool sp_dma(N64Machine *m, bool dram_to_sp, uint32_t length_reg)
     size_t bank_base = bank ? 0x1000u : 0u;
 
     for (unsigned block = 0; block < count; block++) {
+        uint32_t row_dram = dram;
+        if (!dram_to_sp && (dram > m->rdram_size || length > m->rdram_size - dram))
+            return false;
         for (size_t i = 0; i < length; i++) {
             size_t local = bank_base + ((mem + i) & 0xfffu);
             uint32_t main = dram + (uint32_t)i;
@@ -190,6 +209,8 @@ static bool sp_dma(N64Machine *m, bool dram_to_sp, uint32_t length_reg)
             else
                 m->rdram[main] = sp_mem_read8(m, (uint32_t)local);
         }
+        if (!dram_to_sp)
+            mark_rdram_write(m, row_dram, length);
         mem = (mem + (uint32_t)length + 7u) & 0x1ff8u;
         dram += (uint32_t)length + (block + 1u < count ? (uint32_t)skip : 0u);
     }
@@ -345,6 +366,7 @@ static void si_dma(N64Machine *m, bool dram_to_pif)
             else
                 pif_run_joybus(m);
             memcpy(m->rdram + dram, m->pif_ram, N64_PIF_RAM_SIZE);
+            mark_rdram_write(m, dram, N64_PIF_RAM_SIZE);
         }
         n64_machine_raise_interrupt(m, N64_MI_INTR_SI);
     }
@@ -797,9 +819,12 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
     if (machine->rdram)
         memset(machine->rdram, 0, N64_RDRAM_BASE_SIZE);
     machine->rdp_command_buffer = calloc(0x10000u, sizeof(uint32_t));
-    if (!machine->rdram || !machine->rdp_command_buffer) {
+    machine->rdram_write_version_count = N64_RDRAM_BASE_SIZE / N64_RDRAM_RESERVATION_GRANULE;
+    machine->rdram_write_versions = calloc(machine->rdram_write_version_count, sizeof(uint32_t));
+    if (!machine->rdram || !machine->rdp_command_buffer || !machine->rdram_write_versions) {
         free(machine->rdram);
         free(machine->rdp_command_buffer);
+        free(machine->rdram_write_versions);
         memset(machine, 0, sizeof(*machine));
         return false;
     }
@@ -834,6 +859,7 @@ void n64_machine_destroy(N64Machine *machine)
     machine->audio_backend = NULL;
     free(machine->rdram);
     free(machine->rdp_command_buffer);
+    free(machine->rdram_write_versions);
     memset(machine, 0, sizeof(*machine));
 }
 
@@ -1012,6 +1038,7 @@ bool n64_bus_write32(N64Machine *machine, uint32_t address, uint32_t value)
         uint32_t byte_address = physical_address(address + i);
         if (byte_address >= machine->rdram_size) return false;
         machine->rdram[byte_address] = (uint8_t)(value >> (24u - i * 8u));
+        mark_rdram_write(machine, byte_address, 1u);
     }
     return true;
 }
@@ -1029,7 +1056,7 @@ bool n64_bus_write8(N64Machine *machine, uint32_t address, uint8_t value)
         pif_parse_joybus(machine);
         return true;
     }
-    if (p < machine->rdram_size) { machine->rdram[p] = value; return true; }
+    if (p < machine->rdram_size) { machine->rdram[p] = value; mark_rdram_write(machine, p, 1u); return true; }
     if ((p >= N64_MI_BASE && p < N64_MI_BASE + 0x10u) ||
         (p >= N64_SP_REG_BASE && p < N64_SP_REG_BASE + 0x20u) ||
         (p >= N64_DPC_BASE && p < N64_DPC_BASE + 0x20u) ||

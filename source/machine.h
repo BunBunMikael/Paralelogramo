@@ -11,6 +11,7 @@
 #define N64_CART_ROM_BASE 0x10000000u
 #define N64_SP_MEM_SIZE 0x2000u
 #define N64_PIF_RAM_SIZE 64u
+#define N64_RDRAM_RESERVATION_GRANULE 16u
 
 typedef enum {
     N64_MI_INTR_SP = 1u << 0,
@@ -54,6 +55,8 @@ typedef struct {
 typedef struct {
     uint8_t *rdram;
     size_t rdram_size;
+    uint32_t *rdram_write_versions;
+    size_t rdram_write_version_count;
     const RomImage *rom;
 
     uint32_t mi_mode;

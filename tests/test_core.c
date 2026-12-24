@@ -291,6 +291,42 @@ static void test_vr4300_64bit_arithmetic_and_lld_scd(void)
 }
 
 
+static void test_vr4300_ll_sc_dma_and_store_invalidation(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+    assert(n64_bus_write32(&machine, 0x300u, 0x11223344u));
+    assert(n64_bus_write32(&machine, 0x304u, 0x55667788u));
+
+    const uint32_t program[] = {
+        enc_i(0x09, 0, 8, 0x300),  /* t0 = LL address */
+        enc_i(0x30, 8, 9, 0),      /* LL t1,0(t0) */
+        enc_i(0x2b, 8, 0, 4),      /* SW zero,4(t0): same reservation granule */
+        enc_i(0x38, 8, 9, 0)       /* SC t1,0(t0) must fail */
+    };
+    for (unsigned i = 0; i < 4; i++)
+        assert(n64_bus_write32(&machine, 0x100u + i * 4u, program[i]));
+
+    N64Cpu cpu;
+    n64_cpu_reset(&cpu);
+    cpu.pc = 0xffffffff80000100ull;
+    cpu.next_pc = cpu.pc + 4u;
+    n64_cpu_run(&cpu, &machine, 4u);
+    assert(cpu.gpr[9] == 0u);
+    uint32_t word = 0;
+    assert(n64_bus_read32(&machine, 0x300u, &word) && word == 0x11223344u);
+    assert(n64_bus_read32(&machine, 0x304u, &word) && word == 0u);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_vr4300_ll_sc_exact_address_reservation(void)
 {
     uint8_t bytes[0x80] = {0x80,0x37,0x12,0x40};
@@ -1062,6 +1098,7 @@ int main(void)
     test_vr4300_delay_slot_exception();
     test_vr4300_64bit_arithmetic_and_lld_scd();
     test_vr4300_ll_sc_exact_address_reservation();
+    test_vr4300_ll_sc_dma_and_store_invalidation();
     test_vr4300_variable_doubleword_shifts();
     test_vr4300_eret_error_level_and_exception_level();
     test_vr4300_cop1_register_transfers();

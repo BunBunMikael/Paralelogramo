@@ -212,7 +212,21 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     case 0x17: if ((int64_t)a>0) c->next_pc=c->pc+(simm<<2); else c->pc+=4; break;
     case 0x18: { int64_t z; if (__builtin_add_overflow((int64_t)a,simm,&z)) {take_exception=true;exc=12;} else {result=(uint64_t)z;write_rt=true;} break; }
     case 0x19: result=a+(uint64_t)simm; write_rt=true; break;
-    case 0x1a: case 0x1b: take_exception=true; break;
+    case 0x1a: case 0x1b: { /* LDL/LDR */
+        uint64_t word=0; unsigned fault=4, offset=(unsigned)address&7u;
+        uint64_t base=address&~7ull;
+        if(!read_mem(c,m,base,8,&word,&fault)){take_exception=true;exc=fault;bad=address;break;}
+        if(op==0x1a){
+            unsigned shift=offset*8u;
+            uint64_t preserve=offset?((1ull<<shift)-1ull):0;
+            result=(word<<shift)|(b&preserve);
+        } else {
+            unsigned shift=(7u-offset)*8u;
+            uint64_t preserve=offset==7u?0ull:(~0ull<<((offset+1u)*8u));
+            result=(word>>shift)|(b&preserve);
+        }
+        write_rt=true; break;
+    }
     case 0x1c:
         switch(fn) {
         case 0x00: { __uint128_t z=(__uint128_t)a*b; c->lo=(uint64_t)z;c->hi=(uint64_t)(z>>64);break; }
@@ -237,6 +251,21 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         if (!read_mem(c,m,address,2,&result,&exc)) {take_exception=true;bad=address;break;}
         result=op==0x21?sx16((uint16_t)result):(uint16_t)result;write_rt=true;break;
     }
+    case 0x22: case 0x26: { /* LWL/LWR */
+        uint64_t word=0; unsigned fault=4, offset=(unsigned)address&3u;
+        if(!read_mem(c,m,address&~3ull,4,&word,&fault)){take_exception=true;exc=fault;bad=address;break;}
+        uint32_t w=(uint32_t)word, old=(uint32_t)b, merged;
+        if(op==0x22){
+            unsigned shift=offset*8u;
+            uint32_t preserve=offset?((1u<<shift)-1u):0u;
+            merged=(w<<shift)|(old&preserve);
+        } else {
+            unsigned shift=(3u-offset)*8u;
+            uint32_t preserve=offset==3u?0u:(~0u<<((offset+1u)*8u));
+            merged=(w>>shift)|(old&preserve);
+        }
+        result=sx32(merged);write_rt=true;break;
+    }
     case 0x23: case 0x27: case 0x34: case 0x37: {
         unsigned n=(op==0x34||op==0x37)?8:4;
         if (!read_mem(c,m,address,n,&result,&exc)) {take_exception=true;bad=address;break;}
@@ -253,6 +282,24 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     case 0x28: case 0x29: case 0x2b: case 0x3f:
         if (!write_mem(c,m,address,op==0x28?1:op==0x29?2:op==0x2b?4:8,b,&exc)) {take_exception=true;bad=address;}
         break;
+    case 0x2a: case 0x2e: { /* SWL/SWR */
+        uint32_t base=(uint32_t)address&~3u, offset=(uint32_t)address&3u;
+        for(unsigned i=(op==0x2a?offset:0u);i<=(op==0x2a?3u:offset);i++){
+            unsigned shift=op==0x2a?24u-(i-offset)*8u:(offset-i)*8u;
+            unsigned fault=5;
+            if(!write_mem(c,m,(uint64_t)base+i,1,(uint8_t)(b>>shift),&fault)){take_exception=true;exc=fault;bad=address;break;}
+        }
+        break;
+    }
+    case 0x2c: case 0x2d: { /* SDL/SDR */
+        uint64_t base=address&~7ull; unsigned offset=(unsigned)address&7u;
+        for(unsigned i=(op==0x2c?offset:0u);i<=(op==0x2c?7u:offset);i++){
+            unsigned shift=op==0x2c?56u-(i-offset)*8u:(offset-i)*8u;
+            unsigned fault=5;
+            if(!write_mem(c,m,base+i,1,(uint8_t)(b>>shift),&fault)){take_exception=true;exc=fault;bad=address;break;}
+        }
+        break;
+    }
     case 0x38: case 0x3c: {
         unsigned n=op==0x38?4:8;
         if (!c->llbit || c->ll_address!=(address&~7ull)) result=0;

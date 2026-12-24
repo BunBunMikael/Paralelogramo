@@ -158,9 +158,29 @@ bool n64_bus_write32(N64Machine *machine, uint32_t address, uint32_t value)
     uint32_t physical = physical_address(address);
     if (is_mi_register(physical)) {
         switch (physical & 0x0fu) {
-        case 0x00:
-            machine->mi_mode = value;
+        case 0x00: {
+            uint32_t mode = value & 0x03ffu;
+            if (value & 0x0080u)
+                mode &= ~0x0100u;
+            else if (value & 0x0100u)
+                mode |= 0x0100u;
+
+            if (value & 0x0200u)
+                mode &= ~0x0080u;
+            else if (value & 0x0400u)
+                mode |= 0x0080u;
+
+            if (value & 0x0800u)
+                machine->mi_intr &= ~(uint32_t)N64_MI_INTR_DP;
+
+            if (value & 0x1000u)
+                mode &= ~0x0200u;
+            else if (value & 0x2000u)
+                mode |= 0x0200u;
+
+            machine->mi_mode = mode;
             return true;
+        }
         case 0x0c:
             for (unsigned bit = 0; bit < 6; bit++) {
                 uint32_t clear_command = 1u << (bit * 2u);

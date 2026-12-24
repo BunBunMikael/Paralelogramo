@@ -837,12 +837,18 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
     }
     machine->rom = rom;
     detect_cic(machine,rom);
+    uint8_t country = rom->country_code;
+    bool pal_timing = country == 'D' || country == 'F' || country == 'I' ||
+                      country == 'P' || country == 'S' || country == 'H' ||
+                      country == 'L' || country == 'M' || country == 'N' ||
+                      country == 'R' || country == 'C';
+    machine->vi_cycles_per_line = pal_timing ? 6000u : 5952u;
     machine->pif_boot_state=N64_PIF_BOOT_RESET;
     machine->pif_ram[63]=0;
     machine->mi_mode = 0x0080u;
     machine->dpc_ready = true;
     machine->sp_regs[4] = 0x01u; /* SP starts halted until the CPU submits a task. */
-    machine->vi_regs[6] = 525u; /* NTSC vertical sync: 525 lines */
+    machine->vi_regs[6] = pal_timing ? 625u : 525u; /* Terminal half-line count. */
     machine->pi_regs[5] = 0x0fu;
     machine->pi_regs[6] = 0x0fu;
     machine->pi_regs[7] = 0x07u;
@@ -883,7 +889,7 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
     if (!machine || !cycles)
         return;
 
-    const uint32_t cycles_per_line = 2976u;
+    const uint32_t cycles_per_line = machine->vi_cycles_per_line ? machine->vi_cycles_per_line : 5952u;
     while (cycles) {
         uint32_t step = cycles;
         uint32_t vi_remaining = cycles_per_line - machine->vi_cycle_accumulator;
@@ -918,18 +924,19 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
 
         if (machine->vi_cycle_accumulator >= cycles_per_line) {
             machine->vi_cycle_accumulator -= cycles_per_line;
-            uint32_t lines = (machine->vi_regs[6] & 0x3ffu) + 1u;
-            if (!lines)
-                lines = 525u;
-            uint32_t current_line = (machine->vi_regs[4] >> 1) & 0x3ffu;
-            uint32_t field = machine->vi_regs[4] & 1u;
-            current_line++;
-            if (current_line >= lines) {
-                current_line = 0;
-                field ^= 1u;
+            uint32_t current_half_line = machine->vi_regs[4] & 0x3ffu;
+            uint32_t field = current_half_line & 1u;
+            uint32_t current_line = (current_half_line >> 1) + 1u;
+            current_half_line = (current_line << 1) | field;
+            if (current_half_line > (machine->vi_regs[6] & 0x3ffu)) {
+                if (machine->vi_regs[0] & 0x40u)
+                    field ^= 1u; /* VI_STATUS_SERRATE: alternate interlaced fields. */
+                else
+                    field = 0;
+                current_half_line = field;
             }
-            machine->vi_regs[4] = (current_line << 1) | field;
-            if (current_line == ((machine->vi_regs[3] & 0x3ffu) >> 1))
+            machine->vi_regs[4] = current_half_line;
+            if (current_half_line == (machine->vi_regs[3] & 0x3ffu))
                 n64_machine_raise_interrupt(machine, N64_MI_INTR_VI);
         }
     }

@@ -191,8 +191,8 @@ static void test_vi_and_ai_timing(void)
     N64Machine machine = {0};
     assert(n64_machine_init(&machine, &rom));
 
-    assert(n64_bus_write32(&machine, 0x0440000cu, 2u)); /* VI_INTR */
-    n64_machine_advance_cycles(&machine, 2u * 2976u);
+    assert(n64_bus_write32(&machine, 0x0440000cu, 4u)); /* VI_INTR half-line */
+    n64_machine_advance_cycles(&machine, 2u * 5952u);
     assert(machine.mi_intr & N64_MI_INTR_VI);
 
     n64_machine_clear_interrupt(&machine, N64_MI_INTR_VI);
@@ -224,6 +224,35 @@ static uint32_t enc_i(unsigned op, unsigned rs, unsigned rt, int imm)
 static uint32_t enc_r(unsigned rs, unsigned rt, unsigned rd, unsigned fn)
 {
     return (rs << 21) | (rt << 16) | (rd << 11) | fn;
+}
+
+static void test_vi_pal_and_interlaced_timing(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    rom.country_code = 'D'; /* PAL */
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+    assert(machine.vi_cycles_per_line == 6000u);
+    assert(machine.vi_regs[6] == 625u);
+    assert(n64_bus_write32(&machine, 0x0440000cu, 2u));
+    n64_machine_advance_cycles(&machine, 6000u);
+    assert(machine.vi_regs[4] == 2u);
+    assert(machine.mi_intr & N64_MI_INTR_VI);
+
+    n64_machine_clear_interrupt(&machine, N64_MI_INTR_VI);
+    machine.vi_regs[0] = 0x40u; /* Interlaced/serrate. */
+    machine.vi_regs[6] = 624u;  /* 625 half-lines per interlaced frame. */
+    machine.vi_regs[4] = 0u;
+    n64_machine_advance_cycles(&machine, 313u * 6000u);
+    assert(machine.vi_regs[4] == 1u); /* Next field starts at half-line one. */
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
 }
 
 static void test_vr4300_integer_execution(void)
@@ -1243,6 +1272,7 @@ int main(void)
     test_pi_cartridge_dma();
     test_sp_and_si_dma();
     test_vi_and_ai_timing();
+    test_vi_pal_and_interlaced_timing();
     test_vr4300_integer_execution();
     test_vr4300_64bit_branch_comparisons();
     test_vr4300_count_compare_divider();

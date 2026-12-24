@@ -322,6 +322,26 @@ static void test_vr4300_ll_sc_dma_and_store_invalidation(void)
     assert(n64_bus_read32(&machine, 0x300u, &word) && word == 0x11223344u);
     assert(n64_bus_read32(&machine, 0x304u, &word) && word == 0u);
 
+    /* SP DMA writes to RDRAM must invalidate an outstanding LL reservation. */
+    machine.sp_mem[0] = 0xaabbccddu;
+    machine.sp_regs[0] = 0;
+    machine.sp_regs[1] = 0x300u;
+    const uint32_t dma_program[] = {
+        enc_i(0x30, 8, 9, 0),      /* LL t1,0(t0) */
+        enc_i(0x38, 8, 9, 0)       /* SC t1,0(t0) */
+    };
+    for (unsigned i = 0; i < 2; i++)
+        assert(n64_bus_write32(&machine, 0x120u + i * 4u, dma_program[i]));
+    n64_cpu_reset(&cpu);
+    cpu.pc = 0xffffffff80000120ull;
+    cpu.next_pc = cpu.pc + 4u;
+    cpu.gpr[8] = 0x300u;
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(n64_bus_write32(&machine, 0x0404000cu, 7u)); /* SP_WR_LEN: 8-byte DMA */
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(cpu.gpr[9] == 0u);
+    assert(n64_bus_read32(&machine, 0x300u, &word) && word == 0xaabbccddu);
+
     n64_machine_destroy(&machine);
     rom_unload(&rom);
     unlink(path);

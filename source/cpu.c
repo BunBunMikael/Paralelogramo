@@ -54,6 +54,8 @@ void n64_cpu_reset(N64Cpu *cpu)
     cpu->next_pc = cpu->pc + 4;
     cpu->delay_slot = false;
     cpu->branch_pc = 0;
+    memset(cpu->fpr,0,sizeof(cpu->fpr));
+    cpu->fcr31=0;
     cpu->cp0[CP0_PRID] = 0x00000b00u;
     cpu->cp0[CP0_CONFIG] = 0x0006e463u;
     cpu->cp0[CP0_STATUS] = 0x34000000u;
@@ -89,10 +91,10 @@ static bool read_mem(N64Cpu *c,N64Machine *m,uint64_t a,unsigned size,uint64_t *
     if(size>1 && ((uint32_t)a&(size-1))) { *fault=4; return false; }
     int tr=translate_address(c,a,false,&p);
     if(tr<=0) { *fault=(tr==0||tr==-1)?2u:4u; return false; }
-    if(size==1){uint8_t x;if(!n64_bus_read8(m,p,&x))return false;*v=x;return true;}
-    if(size==2){uint16_t x;if(!n64_bus_read16(m,p,&x))return false;*v=x;return true;}
-    if(size==4){uint32_t x;if(!n64_bus_read32(m,p,&x))return false;*v=x;return true;}
-    return n64_bus_read64(m,p,v);
+    if(size==1){uint8_t x;if(!n64_bus_read8(m,p,&x)){*fault=7;return false;}*v=x;return true;}
+    if(size==2){uint16_t x;if(!n64_bus_read16(m,p,&x)){*fault=7;return false;}*v=x;return true;}
+    if(size==4){uint32_t x;if(!n64_bus_read32(m,p,&x)){*fault=7;return false;}*v=x;return true;}
+    if(!n64_bus_read64(m,p,v)){*fault=7;return false;}return true;
 }
 
 static bool write_mem(N64Cpu *c,N64Machine *m,uint64_t a,unsigned size,uint64_t v,unsigned *fault)
@@ -101,10 +103,13 @@ static bool write_mem(N64Cpu *c,N64Machine *m,uint64_t a,unsigned size,uint64_t 
     if(size>1 && ((uint32_t)a&(size-1))) { *fault=5; return false; }
     int tr=translate_address(c,a,true,&p);
     if(tr<=0) { *fault=tr==0?3u:tr==-1?3u:tr==-2?1u:5u; return false; }
-    if(size==1)return n64_bus_write8(m,p,(uint8_t)v);
-    if(size==2)return n64_bus_write16(m,p,(uint16_t)v);
-    if(size==4)return n64_bus_write32(m,p,(uint32_t)v);
-    return n64_bus_write64(m,p,v);
+    bool ok;
+    if(size==1)ok=n64_bus_write8(m,p,(uint8_t)v);
+    else if(size==2)ok=n64_bus_write16(m,p,(uint16_t)v);
+    else if(size==4)ok=n64_bus_write32(m,p,(uint32_t)v);
+    else ok=n64_bus_write64(m,p,v);
+    if(!ok)*fault=7;
+    return ok;
 }
 
 bool n64_cpu_boot_hle(N64Cpu *cpu,N64Machine *machine)
@@ -244,6 +249,26 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     case 0x0d: result=a|UIMM(ins); write_rt=true; break;
     case 0x0e: result=a^UIMM(ins); write_rt=true; break;
     case 0x0f: result=sx32((uint32_t)UIMM(ins)<<16); write_rt=true; break;
+    case 0x11:
+        if (!(c->cp0[CP0_STATUS] & (1ull << 29))) {
+            take_exception=true; exc=11;
+            c->cp0[CP0_CAUSE]=(c->cp0[CP0_CAUSE]&~(3ull<<28))|(1ull<<28);
+            break;
+        }
+        if (rs==0) { result=sx32((uint32_t)c->fpr[rd]); write_rt=true; }
+        else if (rs==1) { result=c->fpr[rd]; write_rt=true; }
+        else if (rs==2) { result=rd==31u?c->fcr31:0u; write_rt=true; }
+        else if (rs==4) c->fpr[rd]=(c->fpr[rd]&0xffffffff00000000ull)|(uint32_t)b;
+        else if (rs==5) c->fpr[rd]=b;
+        else if (rs==6 && rd==31u) c->fcr31=(uint32_t)b;
+        else if (rs==8) {
+            unsigned cc=(rt>>2)&7u;
+            bool condition=((c->fcr31>>(23u+cc))&1u)!=0;
+            bool likely=(rt&2u)!=0, truth=(rt&1u)!=0;
+            if (condition==truth) { c->next_pc=c->pc+(simm<<2); c->delay_slot=true; c->branch_pc=old_pc; }
+            else if (likely) c->pc+=4u;
+        } else take_exception=true;
+        break;
     case 0x10:
         if(rs==0){result=c->cp0[rd];write_rt=true;}
         else if(rs==4){c->cp0[rd]=b;if(rd==CP0_WIRED)c->cp0[CP0_RANDOM]=31u;if(rd==CP0_COMPARE)c->cp0[CP0_CAUSE]&=~(1ull<<15);}
@@ -286,6 +311,20 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         case 0x2d: result=a<b;write_rd=true;break;
         default: take_exception=true;break;
         } break;
+    case 0x31: case 0x35: {
+        if (!(c->cp0[CP0_STATUS] & (1ull << 29))) { take_exception=true; exc=11; c->cp0[CP0_CAUSE]=(c->cp0[CP0_CAUSE]&~(3ull<<28))|(1ull<<28); break; }
+        unsigned n=op==0x31?4u:8u;
+        if(!read_mem(c,m,address,n,&result,&exc)){take_exception=true;bad=address;break;}
+        c->fpr[rt]=n==4u?(c->fpr[rt]&0xffffffff00000000ull)|(uint32_t)result:result;
+        break;
+    }
+    case 0x39: case 0x3d: {
+        if (!(c->cp0[CP0_STATUS] & (1ull << 29))) { take_exception=true; exc=11; c->cp0[CP0_CAUSE]=(c->cp0[CP0_CAUSE]&~(3ull<<28))|(1ull<<28); break; }
+        unsigned n=op==0x39?4u:8u;
+        uint64_t value=n==4u?(uint32_t)c->fpr[rt]:c->fpr[rt];
+        if(!write_mem(c,m,address,n,value,&exc)){take_exception=true;bad=address;}
+        break;
+    }
     case 0x20: case 0x24: case 0x30: {
         unsigned n=(op==0x20||op==0x24)?1:4;
         if (!read_mem(c,m,address,n,&result,&exc)) {take_exception=true;bad=address;break;}

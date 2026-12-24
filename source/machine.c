@@ -149,6 +149,43 @@ static void pif_process_joybus(N64Machine *m)
     m->pif_ram[63] &= (uint8_t)~0x01u;
 }
 
+void n64_machine_pif_challenge(N64Machine *m)
+{
+    if(!m || !(m->pif_ram[63]&0x02u)) return;
+    uint8_t n[30];
+    for(unsigned i=0;i<15;i++) {
+        n[i*2]=(uint8_t)(m->pif_ram[0x30u+i]>>4);
+        n[i*2+1]=(uint8_t)(m->pif_ram[0x30u+i]&0x0fu);
+    }
+    if(m->cic_model==N64_CIC_6105) {
+        static const uint8_t lut[32]={
+            0x4,0x7,0xa,0x7,0xe,0x5,0xe,0x1,
+            0xc,0xf,0x8,0xf,0x6,0x3,0x6,0x9,
+            0x4,0x1,0xa,0x7,0xe,0x5,0xe,0x1,
+            0xc,0x9,0x8,0x5,0x6,0x3,0xc,0x9
+        };
+        uint8_t key=0x0b,sel=0;
+        for(unsigned i=0;i<30;i++) {
+            uint8_t data=(uint8_t)((key+5u*n[i])&0x0fu);
+            n[i]=data;
+            key=lut[((unsigned)sel<<4)|data];
+            uint8_t mod=(uint8_t)(data>>3),mag=(uint8_t)(data&7u);
+            if(mod) mag=(uint8_t)(~mag)&7u;
+            if(mag%3u!=1u) mod^=1u;
+            if(sel) {
+                if(data==1u||data==9u) mod=1;
+                if(data==0xbu||data==0xeu) mod=0;
+            }
+            sel=mod;
+        }
+    } else {
+        for(unsigned i=0;i<30;i++) n[i]=(uint8_t)(~n[i])&0x0fu;
+    }
+    for(unsigned i=0;i<15;i++)
+        m->pif_ram[0x30u+i]=(uint8_t)((n[i*2]<<4)|n[i*2+1]);
+    m->pif_ram[63]&=(uint8_t)~0x02u;
+}
+
 static void si_dma(N64Machine *m, bool dram_to_pif)
 {
     uint32_t dram = m->si_regs[0] & 0x00fffff8u;

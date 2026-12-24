@@ -104,6 +104,44 @@ static bool write_mem(N64Cpu *c,N64Machine *m,uint64_t a,unsigned size,uint64_t 
     return n64_bus_write64(m,p,v);
 }
 
+bool n64_cpu_boot_hle(N64Cpu *cpu,N64Machine *machine)
+{
+    if(!cpu||!machine||!machine->rom||!machine->rom->data||
+       machine->rom->size<=0x1000u||machine->rdram_size<0x1000u)
+        return false;
+
+    uint32_t entry=((uint32_t)machine->rom->data[8]<<24)|
+                   ((uint32_t)machine->rom->data[9]<<16)|
+                   ((uint32_t)machine->rom->data[10]<<8)|
+                   (uint32_t)machine->rom->data[11];
+    if(entry<0x80000000u||entry>=0xc0000000u)
+        entry=0x80000400u;
+    uint32_t physical=entry&0x1fffffffu;
+    size_t available=machine->rom->size-0x1000u;
+    size_t load_size=available<0x1000u?available:0x1000u;
+    if(physical>=machine->rdram_size||load_size>machine->rdram_size-physical)
+        return false;
+
+    memcpy(machine->rdram+physical,machine->rom->data+0x1000u,load_size);
+    n64_cpu_reset(cpu);
+    cpu->pc=(uint64_t)(int64_t)(int32_t)entry;
+    cpu->next_pc=cpu->pc+4u;
+    cpu->gpr[4]=0;
+    cpu->gpr[5]=1;
+    cpu->gpr[6]=0xffffffffa4001f0cull;
+    cpu->gpr[7]=0xffffffffa4001f08ull;
+    cpu->gpr[29]=0xffffffffa4001ff0ull;
+    cpu->gpr[31]=0xffffffffa4001550ull;
+    machine->pif_boot_state=N64_PIF_BOOT_HLE_READY;
+    machine->pif_rom_lockout=true;
+    machine->pif_reset_enabled=true;
+    memset(machine->pif_ram,0,sizeof(machine->pif_ram));
+    machine->pif_ram[0x25]=machine->cic_seed;
+    machine->pif_ram[0x26]=(uint8_t)(machine->cic_model==N64_CIC_UNKNOWN?0:1);
+    machine->pif_ram[63]=0;
+    return true;
+}
+
 bool n64_cpu_step(N64Cpu *c, N64Machine *m)
 {
     if (!c || !m || c->halted) return false;

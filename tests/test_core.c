@@ -15,7 +15,6 @@ static void write_temp_rom(const uint8_t *bytes, size_t size, char path[64])
     snprintf(path, 64, "/tmp/paralelogramo-rom-XXXXXX");
     int fd = mkstemp(path);
     assert(fd >= 0);
-
     size_t offset = 0;
     while (offset < size) {
         ssize_t written = write(fd, bytes + offset, size - offset);
@@ -64,7 +63,6 @@ static void test_rom_byte_orders(void)
 
         char path[64];
         write_temp_rom(encoded, sizeof(encoded), path);
-
         RomImage rom = {0};
         assert(rom_load(&rom, path));
         assert(rom.size == sizeof(canonical));
@@ -73,44 +71,36 @@ static void test_rom_byte_orders(void)
         assert(rom.cartridge_id == 0x4e54);
         assert(rom.country_code == 'E');
         assert(rom.source_order == (RomByteOrder)order);
-
         rom_unload(&rom);
         unlink(path);
     }
 }
 
-static void test_machine_bus(void)
+static void test_machine_bus_and_mi(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
     char path[64];
     write_temp_rom(bytes, sizeof(bytes), path);
-
     RomImage rom = {0};
     assert(rom_load(&rom, path));
 
     N64Machine machine = {0};
     assert(n64_machine_init(&machine, &rom));
     assert(machine.rdram_size == N64_RDRAM_BASE_SIZE);
-
     assert(n64_bus_write32(&machine, 0x80000000u, 0x12345678u));
     uint32_t word = 0;
     assert(n64_bus_read32(&machine, 0xa0000000u, &word));
     assert(word == 0x12345678u);
-
     assert(n64_bus_read32(&machine, N64_CART_ROM_BASE, &word));
     assert(word == 0x80371240u);
     assert(n64_bus_read32(&machine, 0xb0000000u, &word));
     assert(word == 0x80371240u);
     assert(!n64_bus_write8(&machine, N64_CART_ROM_BASE, 0));
-    uint32_t mi_value = 0;
-    assert(n64_bus_read32(&machine, 0x04300000u, &mi_value));
-    assert(mi_value == 0x00000080u);
-    assert(n64_bus_read32(&machine, 0x04300004u, &mi_value));
-    assert(mi_value == 0x01010101u);
+    assert(n64_bus_read32(&machine, 0x04300000u, &word) && word == 0x80u);
+    assert(n64_bus_read32(&machine, 0x04300004u, &word) && word == 0x01010101u);
     assert(n64_bus_write32(&machine, 0x0430000cu, 0x00000002u));
     n64_machine_raise_interrupt(&machine, N64_MI_INTR_SP);
-    assert(n64_bus_read32(&machine, 0x04300008u, &mi_value));
-    assert(mi_value == N64_MI_INTR_SP);
+    assert(n64_bus_read32(&machine, 0x04300008u, &word) && word == N64_MI_INTR_SP);
     assert(n64_machine_cpu_interrupt_pending(&machine));
     assert(n64_bus_write32(&machine, 0x0430000cu, 0x00000001u));
     assert(!n64_machine_cpu_interrupt_pending(&machine));
@@ -121,10 +111,81 @@ static void test_machine_bus(void)
     unlink(path);
 }
 
+static void test_pi_cartridge_dma(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    for (unsigned i = 0; i < sizeof(bytes); i++)
+        bytes[i] = (uint8_t)i;
+    bytes[0] = 0x80; bytes[1] = 0x37; bytes[2] = 0x12; bytes[3] = 0x40;
+
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    assert(n64_bus_write32(&machine, 0x04600000u, 0x100u));
+    assert(n64_bus_write32(&machine, 0x04600004u, N64_CART_ROM_BASE));
+    assert(n64_bus_write32(&machine, 0x04600008u, 15u));
+    for (unsigned i = 0; i < 4; i++) {
+        uint32_t word = 0;
+        assert(n64_bus_read32(&machine, 0x100u + i * 4u, &word));
+        assert(word == ((uint32_t)bytes[i * 4] << 24 |
+                        (uint32_t)bytes[i * 4 + 1] << 16 |
+                        (uint32_t)bytes[i * 4 + 2] << 8 |
+                        bytes[i * 4 + 3]));
+    }
+    assert(machine.mi_intr & N64_MI_INTR_PI);
+    assert(n64_bus_write32(&machine, 0x04600010u, 2u));
+    assert(!(machine.mi_intr & N64_MI_INTR_PI));
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
+static void test_sp_and_si_dma(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    assert(n64_bus_write32(&machine, 0x200u, 0x11223344u));
+    assert(n64_bus_write32(&machine, 0x204u, 0x55667788u));
+    assert(n64_bus_write32(&machine, 0x04040000u, 0u));
+    assert(n64_bus_write32(&machine, 0x04040004u, 0x200u));
+    assert(n64_bus_write32(&machine, 0x04040008u, 7u));
+    uint32_t word = 0;
+    assert(n64_bus_read32(&machine, 0x04000000u, &word) && word == 0x11223344u);
+    assert(n64_bus_read32(&machine, 0x04000004u, &word) && word == 0x55667788u);
+
+    assert(n64_bus_write32(&machine, 0x300u, 0xaabbccddu));
+    assert(n64_bus_write32(&machine, 0x304u, 0x01020304u));
+    assert(n64_bus_write32(&machine, 0x04800000u, 0x300u));
+    assert(n64_bus_write32(&machine, 0x04800010u, 0x1fc007c0u));
+    assert(n64_bus_read32(&machine, 0x1fc007c0u, &word) && word == 0xaabbccddu);
+    assert(machine.mi_intr & N64_MI_INTR_SI);
+
+    assert(n64_bus_write32(&machine, 0x04800000u, 0x400u));
+    assert(n64_bus_write32(&machine, 0x04800004u, 0x1fc007c0u));
+    assert(n64_bus_read32(&machine, 0x400u, &word) && word == 0xaabbccddu);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 int main(void)
 {
     test_rom_byte_orders();
-    test_machine_bus();
+    test_machine_bus_and_mi();
+    test_pi_cartridge_dma();
+    test_sp_and_si_dma();
     puts("Paralelogramo core tests passed.");
     return 0;
 }

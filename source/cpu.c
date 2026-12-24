@@ -99,7 +99,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         case 0x06: result=sx32((uint32_t)b >> (a & 31)); write_rd=true; break;
         case 0x07: result=sx32((uint32_t)((int32_t)b >> (a & 31))); write_rd=true; break;
         case 0x08: c->next_pc=a; break;
-        case 0x09: result=c->pc; write_rd=true; c->next_pc=a; break;
+        case 0x09: result=c->next_pc; write_rd=true; c->next_pc=a; break;
         case 0x0c: take_exception=true; exc=8; break;
         case 0x0d: take_exception=true; exc=9; break;
         case 0x10: result=c->hi; write_rd=true; break;
@@ -123,7 +123,11 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         case 0x2d: result=a+b; write_rd=true; break;
         case 0x2f: result=a-b; write_rd=true; break;
         case 0x30: if ((int32_t)a >= (int32_t)b) {take_exception=true;exc=13;} break;
-        case 0x34: if ((int64_t)a >= (int64_t)b) {take_exception=true;exc=13;} break;
+        case 0x31: if ((uint32_t)a >= (uint32_t)b) {take_exception=true;exc=13;} break;
+        case 0x32: if ((int32_t)a < (int32_t)b) {take_exception=true;exc=13;} break;
+        case 0x33: if ((uint32_t)a < (uint32_t)b) {take_exception=true;exc=13;} break;
+        case 0x34: if (a == b) {take_exception=true;exc=13;} break;
+        case 0x36: if (a != b) {take_exception=true;exc=13;} break;
         case 0x38: result=b<<sa; write_rd=true; break;
         case 0x3a: result=b>>sa; write_rd=true; break;
         case 0x3b: result=(uint64_t)((int64_t)b>>sa); write_rd=true; break;
@@ -136,12 +140,12 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     case 0x01:
         if ((rt==0 && (int64_t)a<0)||(rt==1 && (int64_t)a>=0)||
             (rt==16 && (int64_t)a<0)||(rt==17 && (int64_t)a>=0)) {
-            if (rt>=16) c->gpr[31]=c->pc;
+            if (rt>=16) c->gpr[31]=c->next_pc;
             c->next_pc=c->pc+(simm<<2);
         }
         break;
     case 0x02: c->next_pc=(c->pc&0xfffffffff0000000ull)|((uint64_t)(ins&0x03ffffffu)<<2); break;
-    case 0x03: c->gpr[31]=c->pc; c->next_pc=(c->pc&0xfffffffff0000000ull)|((uint64_t)(ins&0x03ffffffu)<<2); break;
+    case 0x03: c->gpr[31]=c->next_pc; c->next_pc=(c->pc&0xfffffffff0000000ull)|((uint64_t)(ins&0x03ffffffu)<<2); break;
     case 0x04: if ((int32_t)a==(int32_t)b) c->next_pc=c->pc+(simm<<2); break;
     case 0x05: if ((int32_t)a!=(int32_t)b) c->next_pc=c->pc+(simm<<2); break;
     case 0x06: if ((int64_t)a<=0) c->next_pc=c->pc+(simm<<2); break;
@@ -169,7 +173,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     case 0x15: if ((int32_t)a!=(int32_t)b) c->next_pc=c->pc+(simm<<2); else c->pc+=4; break;
     case 0x16: if ((int64_t)a<=0) c->next_pc=c->pc+(simm<<2); else c->pc+=4; break;
     case 0x17: if ((int64_t)a>0) c->next_pc=c->pc+(simm<<2); else c->pc+=4; break;
-    case 0x18: result=a+(uint64_t)simm; write_rt=true; break;
+    case 0x18: { int64_t z; if (__builtin_add_overflow((int64_t)a,simm,&z)) {take_exception=true;exc=12;} else {result=(uint64_t)z;write_rt=true;} break; }
     case 0x19: result=a+(uint64_t)simm; write_rt=true; break;
     case 0x1a: case 0x1b: take_exception=true; break;
     case 0x1c:
@@ -199,6 +203,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     case 0x23: case 0x27: case 0x34: case 0x37: {
         unsigned n=(op==0x34||op==0x37)?8:4;
         if (!read_mem(m,address,n,&result)) {take_exception=true;exc=4;bad=address;break;}
+        if(op==0x34) { c->llbit=true; c->ll_address=address&~7ull; }
         if(op==0x23) result=sx32((uint32_t)result);
         else if(op==0x27) result=(uint32_t)result;
         write_rt=true;break;

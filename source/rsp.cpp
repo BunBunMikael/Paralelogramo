@@ -263,7 +263,7 @@ static bool execute_one(N64Machine *machine)
         case 0x25: result = READ_MEM_U16(rsp_state.dmem, (a + (uint32_t)simm) & 0xffeu); write_rt = true; break;
         case 0x28: WRITE_MEM_U8(rsp_state.dmem, (a + (uint32_t)simm) & 0xfffu, (uint8_t)b); break;
         case 0x29: WRITE_MEM_U16(rsp_state.dmem, (a + (uint32_t)simm) & 0xffeu, (uint16_t)b); break;
-        case 0x2b: WRITE_MEM_U32(rsp_state.dmem, (a + (uint32_t)simm) & 0xffcu, b); break;
+        case 0x2b: std::fprintf(stderr, "SW rt=%u a=%08x b=%08x addr=%08x dmem=%p\\n", rt, a, b, (a + (uint32_t)simm) & 0xffcu, (void *)rsp_state.dmem); WRITE_MEM_U32(rsp_state.dmem, (a + (uint32_t)simm) & 0xffcu, b); break;
         case 0x32: (void)execute_vector_memory(instruction, false); break;
         case 0x3a: (void)execute_vector_memory(instruction, true); break;
         default: break;

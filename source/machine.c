@@ -789,7 +789,7 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
     machine->mi_mode = 0x0080u;
     machine->dpc_ready = true;
     machine->sp_regs[4] = 0x01u; /* SP starts halted until the CPU submits a task. */
-    machine->vi_regs[6] = 524u; /* NTSC vertical sync: 525 lines */
+    machine->vi_regs[6] = 525u; /* NTSC vertical sync: 525 lines */
     machine->pi_regs[5] = 0x0fu;
     machine->pi_regs[6] = 0x0fu;
     machine->pi_regs[7] = 0x07u;

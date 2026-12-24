@@ -635,7 +635,7 @@ static void test_vi_line_counter_and_interrupt(void)
     N64Machine machine = {0};
     assert(n64_machine_init(&machine, &rom));
 
-    machine.vi_regs[6] = 1u; /* two scanlines per field for this timing test */
+    machine.vi_regs[6] = 2u; /* two scanlines per field for this timing test */
     n64_machine_advance_cycles(&machine, 2976u);
     assert(machine.vi_regs[4] == 2u); /* line 1, field 0 */
     n64_machine_advance_cycles(&machine, 2976u);

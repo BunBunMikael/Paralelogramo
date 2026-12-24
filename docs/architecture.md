@@ -1,6 +1,6 @@
 # Emulator architecture and integration plan
 
-This document records the intended boundaries for a native Horizon application. It is a project plan, not a claim that any emulator subsystem is already integrated.
+This document records the architecture, current integration boundaries, and remaining work for the native Horizon application. Source integration does not imply build or hardware validation.
 
 ## Application layers
 
@@ -29,7 +29,7 @@ The frontend should know only how to browse, select a ROM, enter the emulation s
 
 Use the exact ParaLLEl-RDP revision bundled by ares as the starting point. The dependency is pinned as a Git submodule at `third_party/parallel-rdp`, commit `1cecd042b2619bc505c12bfdc713808386f2b54d`, from https://github.com/Themaister/parallel-rdp.
 
-Adapt ares's N64 command-processor integration: DPC command collection from RDRAM or RSP DMEM (XBUS), partial-command preservation, ordered submission, SyncFull timeline synchronization before DP interrupt delivery, VI register forwarding, and ParaLLEl-RDP scanout.
+The current source adapts ares's N64 command-processor integration: DPC command collection from RDRAM or RSP DMEM (XBUS), partial-command preservation, ordered submission to `RDP::CommandProcessor`, SyncFull timeline synchronization before DP interrupt delivery, VI register forwarding, and synchronous ParaLLEl-RDP scanout. The frontend presents returned RGBA frames through libnx. This path has not yet been built or validated on Switch.
 
 **The intended Switch graphics backend is NVK.** The integration must target the NVK Vulkan implementation available on Switch. Validate the exact Vulkan version, compute shader support, storage formats, synchronization primitives, memory import/export, and the renderer's external-memory requirements against the pinned ParaLLEl-RDP revision. Do not redirect this project to Deko3D or replace ParaLLEl-RDP with another renderer. If a required NVK feature is missing, resolve that compatibility gap in the adapter or renderer integration and document the concrete blocker.
 
@@ -85,14 +85,14 @@ These should be modeled behind the machine bus instead of implemented as ad-hoc 
 
 ## Current implementation boundary
 
-The current code implements the libnx application shell, SD browser, ROM loading/byte-order normalization, base 4 MiB RDRAM, cartridge ROM reads, the initial MI block, preliminary RCP register/DMA models, a partial VR4300 interpreter, and basic PIF Joybus controller status/read commands, and a PIF/CIC HLE boot entry point. The HLE path bypasses PIF ROM/IPL3 execution, identifies common CIC variants by IPL3 CRC, and implements the CIC-6105 challenge transform; it is not a cycle-accurate boot ROM replacement and is not yet connected to the frontend. Complete CPU semantics, RSP, RDP/NVK, VI output, audio playback, and complete peripheral behavior remain outstanding. Save devices and Expansion Pak are deferred for the first test build.
+The current code implements the libnx application shell, SD browser, ROM loading/byte-order normalization, aligned base 4 MiB RDRAM, cartridge ROM reads, initial MI/RCP register and DMA models, partial VR4300 execution, HLE boot, Joybus controller status/read, initial ParaLLEl-RSP execution, DPC command collection, and source-level ParaLLEl-RDP/NVK/VI scanout integration. The HLE path bypasses PIF ROM/IPL3 execution and is not cycle-accurate. Full CPU semantics, RSP/RDP conformance, audio playback, and complete peripheral behavior remain outstanding. Save devices and Expansion Pak are deferred for the first test build.
 
 
 ## RSP dependency pin
 
 The selected RSP implementation reference is [libretro/parallel-rsp](https://github.com/libretro/parallel-rsp), pinned in `third_party/parallel-rsp` at `9ab776a2ce28899769c4f911403234cac62fc799`. It is dual-licensed under MIT or LGPLv3; the MIT license is included upstream.
 
-This is a source pin, not yet a linked component. The current upstream CMake target includes its JIT and GNU Lightning by default, and its public entry point is a plugin-style interface. Before integrating it, isolate the core execution state and host memory callbacks, choose the MIT license path, and remove the unnecessary JIT/Lightning dependency if a portable interpreter path can be used. Do not enable the upstream default build wholesale on Horizon.
+The pinned source is integrated through the MIT-licensed vector arithmetic and vector memory handlers. The upstream JIT and debug-JIT paths are deliberately excluded; the project uses its own scalar instruction dispatcher and machine callbacks.
 
 
 ## RSP task handoff
@@ -102,4 +102,4 @@ The machine models the SP PC register at `0x04080000` and records task submissio
 
 ## DPC command collection
 
-The machine now models DPC START/END/CURRENT/STATUS, RDRAM versus XBUS source selection, start-valid tracking, partial-command retention, and the pinned RDP command-length table. Complete command packets are collected from RDRAM or shared SP DMEM/IMEM; SyncFull currently raises MI DP immediately. `rdp_commands_processed` records accepted command packets. This is the command-processor boundary only: the `CommandProcessor` path is now wired to NVK and SyncFull waits on its GPU timeline, but the Switch build/runtime has not yet been verified.
+The machine now models DPC START/END/CURRENT/STATUS, RDRAM versus XBUS source selection, start-valid tracking, partial-command retention, and the pinned RDP command-length table. Complete command packets are collected from RDRAM or shared SP DMEM/IMEM; SyncFull currently raises MI DP immediately. `rdp_commands_processed` records accepted command packets. Complete command packets are submitted to the `CommandProcessor`; SyncFull waits on its GPU timeline before MI DP is raised. The Vulkan path uses a statically linked NVK entry point with Volk function-pointer globals renamed to avoid symbol collisions. The Switch build/runtime has not yet been verified.

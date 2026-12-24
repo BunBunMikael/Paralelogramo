@@ -1,6 +1,6 @@
 # First test build acceptance checklist
 
-The first NRO intended for actual game testing is a functional integration milestone, not the current ROM-information placeholder. Do not start the first test build until every required item below is implemented and the host-side regression suite is updated. Build verification should be batched at this milestone rather than run after small commits.
+The first NRO intended for actual game testing is a functional integration milestone. CPU, RSP, RDP/NVK, audio, and device paths must be implemented and the host-side regression suite updated before the first full acceptance build. Build verification should be batched at this milestone rather than run after small commits.
 
 ## Explicitly deferred
 
@@ -16,7 +16,7 @@ The first NRO intended for actual game testing is a functional integration miles
 - [ ] **NVK:** demonstrate that the selected NVK runtime exposes every Vulkan feature required by the pinned ParaLLEl-RDP build; resolve any compatibility gaps without changing renderer/backend direction.
 - [ ] **Memory/bus:** complete the ares-derived RDRAM, RI, MI, SP, DP, VI, AI, PI and SI register behavior, including correct endian, address aliases and DMA semantics.
 - [ ] **Controller/PIF:** basic Joybus controller status/read now uses separate descriptor-parse and device-execution phases, supports SI-DMA and direct PIF-RAM command submission, and handles channel skip/reset markers; accessory/device protocols and accurate boot-time PIF state remain.
-- [ ] **Video:** VI timing and framebuffer/scanout integration from ParaLLEl-RDP into the Switch display path.
+- [ ] **Video:** VI timing, ParaLLEl-RDP scanout, and libnx framebuffer presentation are wired in source; build/runtime validation and correct field/format behavior remain.
 - [ ] **Audio:** AI DMA consumption, N64 sample-rate/timing behavior, and libnx audio output.
 - [ ] **Scheduler:** coordinate VR4300, RSP, RDP, VI and AI timing and interrupts; no synchronous placeholder timing where device ordering matters.
 - [ ] **Frontend:** loading a ROM must enter emulation; display rendered output; route input/audio; provide a reliable exit back to the browser.
@@ -26,4 +26,4 @@ The first NRO intended for actual game testing is a functional integration miles
 
 Implemented foundations: SD browser, ROM loader and byte-order normalization, base 4 MiB RDRAM, cartridge reads, preliminary MI/SP/DP/VI/AI/PI/SI register/DMA models, DPC command collection with partial packet retention and SyncFull interrupts, and initial RI/RDRAM register access, partial VR4300 integer interpreter with initial 32-entry TLB translation and CP0 TLB operations, branch-delay-aware BD/EPC exception entry, FR-aware COP1 transfers plus initial arithmetic/conversions/comparisons, HLE boot bypass with common IPL3 CIC identification and CIC-6105 PIF challenge handling, basic Joybus controller status/read with separate parse/execute phases and Switch controller mapping, and initial ParaLLEl-RSP vector/memory integration with a scalar execution loop, shared SP memories, DMA, task submission, and interrupt completion.
 
-Not yet a bootable emulator: the HLE bypass does not execute or validate the original PIF ROM/IPL3 sequence; CPU/TLB/FPU/cache behavior remains incomplete, including precise FPU exceptions and full CP0/cache semantics; ParaLLEl-RSP is initially integrated but still needs conformance/timing validation; ParaLLEl-RDP rasterization is not integrated; NVK compatibility is not validated; VI scanout and audio playback are absent. The first test build is therefore not ready.
+Not yet a validated functional emulator: the HLE bypass does not execute or validate the original PIF ROM/IPL3 sequence; CPU/TLB/FPU/cache behavior remains incomplete, including precise FPU exceptions and full CP0/cache semantics; ParaLLEl-RSP still needs conformance/timing validation; ParaLLEl-RDP/NVK and VI scanout are wired in source but not build- or hardware-validated; audio playback is absent. The first test build is therefore not ready.

@@ -33,7 +33,7 @@ Optional acceleration/fallback paths:
 
 `source/vulkan_probe.c` creates a Vulkan 1.2 instance, selects a physical device with a graphics+compute queue, queries Vulkan 1.1/1.2 feature structures, subgroup properties, the required texel-buffer and VI/RDP image formats, and the optional external-host-memory extension. The Switch frontend displays the device name, API version, hard-requirement result, and optional feature status.
 
-The probe is independent of ParaLLEl-RDP initialization. It establishes the provider's runtime capabilities before Granite and the renderer are integrated.
+The probe is independent of ParaLLEl-RDP initialization. The source now also contains the Granite/ParaLLEl-RDP backend path, which will fail cleanly if the runtime cannot create a suitable device or the renderer rejects its capabilities.
 
 ## Build path
 
@@ -45,5 +45,6 @@ The workflow has not been run and the probe has not been executed on a Switch. T
 
 - Run the manual workflow and read the physical-device probe output on Switch.
 - Resolve any missing hard requirements while retaining NVK and ParaLLEl-RDP.
-- Integrate Granite's Vulkan device layer and ParaLLEl-RDP after confirming the runtime feature set.
-- Implement DPC command collection, XBUS mode, SyncFull synchronization, VI register forwarding, and scanout presentation.
+- Run the NRO build and validate the static Volk/NVK entry-point bridge.
+- Execute the physical-device probe and confirm the ParaLLEl-RDP `device_is_supported()` result on hardware.
+- Validate command submission, SyncFull timeline completion, VI register forwarding, and scanout on Switch.

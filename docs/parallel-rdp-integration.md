@@ -41,4 +41,4 @@ The selected target is ParaLLEl-RDP running through the pinned Mesa Switch NVK p
 
 ## Parallel-RSP source pin
 
-The RSP implementation reference is pinned at `third_party/parallel-rsp`, upstream commit `9ab776a2ce28899769c4f911403234cac62fc799`. Its MIT license option is available. It is not compiled into the NRO yet: the upstream default CMake target brings in JIT/Lightning infrastructure, which must be separated from the portable RSP execution and vector code before Switch integration.
+The RSP implementation reference is pinned at `third_party/parallel-rsp`, upstream commit `9ab776a2ce28899769c4f911403234cac62fc799`. The MIT-licensed vector and memory handlers are compiled into the NRO source set; the upstream JIT/Lightning infrastructure is excluded in favor of the project scalar instruction dispatcher.

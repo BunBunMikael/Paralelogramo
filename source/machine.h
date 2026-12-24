@@ -46,6 +46,9 @@ typedef struct {
     uint32_t address;
     uint32_t length;
     uint64_t cycles_remaining;
+    uint64_t cycles_per_sample_numerator;
+    uint32_t cycles_per_sample_denominator;
+    uint32_t samples_total;
 } N64AiDma;
 
 typedef struct {

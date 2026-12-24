@@ -201,7 +201,7 @@ static void test_vi_and_ai_timing(void)
     assert(n64_bus_write32(&machine, 0x04500004u, 16u)); /* four stereo samples */
     uint32_t status = 0;
     assert(n64_bus_read32(&machine, 0x0450000cu, &status) && (status & 1u));
-    n64_machine_advance_cycles(&machine, 31u);
+    n64_machine_advance_cycles(&machine, 61u);
     assert(!(machine.mi_intr & N64_MI_INTR_AI));
     n64_machine_advance_cycles(&machine, 1u);
     assert(machine.mi_intr & N64_MI_INTR_AI);

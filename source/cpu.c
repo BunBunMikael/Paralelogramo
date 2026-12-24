@@ -249,7 +249,12 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     case 0x38: case 0x3c: {
         unsigned n=op==0x38?4:8;
         if (!c->llbit || c->ll_address!=(address&~7ull)) result=0;
-        else { unsigned store_fault=5; result=write_mem(c,m,address,n,b,&store_fault)?1:0; }
+        else {
+            unsigned store_fault=5;
+            if (!write_mem(c,m,address,n,b,&store_fault)) {
+                take_exception=true; exc=store_fault; bad=address;
+            } else result=1;
+        }
         c->llbit=false; write_rt=true; break;
     }
     case 0x2f: /* CACHE */ break;

@@ -259,6 +259,41 @@ static void test_vr4300_integer_execution(void)
 }
 
 
+static void test_vr4300_tlb_translation(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    /* Map virtual 0x00400000..0x00400fff to physical RDRAM page 0x1000. */
+    assert(n64_bus_write32(&machine, 0x1000u, 0xdecafbadU));
+    const uint32_t program[] = {
+        enc_i(0x0f,0,8,0x0040), /* lui t0, 0x0040 */
+        enc_i(0x23,8,9,0)       /* lw t1, 0(t0) */
+    };
+    for (unsigned i=0;i<sizeof(program)/sizeof(program[0]);i++)
+        assert(n64_bus_write32(&machine,0x100u+i*4u,program[i]));
+
+    N64Cpu cpu;
+    n64_cpu_reset(&cpu);
+    cpu.pc=0xffffffff80000100ull;
+    cpu.next_pc=cpu.pc+4;
+    cpu.tlb[0].entry_hi=0x00400000u;
+    cpu.tlb[0].entry_lo0=(1u<<6)|7u; /* PFN 1, global, valid, dirty */
+    cpu.tlb[0].entry_lo1=(1u<<6)|7u;
+    n64_cpu_run(&cpu,&machine,2);
+    assert(cpu.gpr[8]==0x00400000u);
+    assert(cpu.gpr[9]==0xffffffffdecafbadull);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_pif_controller_read(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -302,6 +337,7 @@ int main(void)
     test_sp_and_si_dma();
     test_vi_and_ai_timing();
     test_vr4300_integer_execution();
+    test_vr4300_tlb_translation();
     test_pif_controller_read();
     puts("Paralelogramo core tests passed.");
     return 0;

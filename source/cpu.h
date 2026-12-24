@@ -4,11 +4,14 @@
 #include <stdint.h>
 #include "machine.h"
 
+typedef struct { uint32_t page_mask, entry_hi, entry_lo0, entry_lo1; } N64TlbEntry;
+
 typedef struct {
     uint64_t gpr[32];
     uint64_t hi, lo;
     uint64_t pc, next_pc;
     uint64_t cp0[32];
+    N64TlbEntry tlb[32];
     uint64_t ll_address;
     bool llbit;
     bool halted;

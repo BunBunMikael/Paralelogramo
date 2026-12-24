@@ -25,4 +25,4 @@ bool n64_bus_read64(const N64Machine *machine, uint32_t address, uint64_t *value
 bool n64_bus_write8(N64Machine *machine, uint32_t address, uint8_t value);
 bool n64_bus_write16(N64Machine *machine, uint32_t address, uint16_t value);
 bool n64_bus_write32(N64Machine *machine, uint32_t address, uint32_t value);
-bool n64_bus_write64(N64Machine *machine, uint32_t address, uint64_t value);
+bool n64_bus_write64(N64Machine *machine, uint32_t address, uint64_t value);\nvoid n64_machine_raise_interrupt(N64Machine *machine, N64MiInterrupt interrupt);\nvoid n64_machine_clear_interrupt(N64Machine *machine, N64MiInterrupt interrupt);\nbool n64_machine_cpu_interrupt_pending(const N64Machine *machine);

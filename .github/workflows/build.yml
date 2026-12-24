@@ -28,6 +28,8 @@ jobs:
 
       - name: Checkout Paralelogramo
         uses: actions/checkout@v6
+        with:
+          submodules: recursive
 
       - name: Checkout libnx
         uses: actions/checkout@v6

@@ -122,8 +122,8 @@ bool browser_go_parent(Browser *browser)
     if (!slash)
         return false;
 
-    if (slash == browser->path)
-        browser->path[1] = '\0';
+    if (slash == browser->path || slash == browser->path + 5)
+        slash[1] = '\0';
     else
         *slash = '\0';
 

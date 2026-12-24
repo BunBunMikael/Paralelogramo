@@ -81,7 +81,7 @@ These should be modeled behind the machine bus instead of implemented as ad-hoc 
 ## Test strategy
 
 1. Keep a reproducible devkitA64 NRO build available, but trigger it manually at substantial milestones rather than on every development commit.
-2. Add host-side tests for pure components where possible. Initial tests now cover ROM byte-order normalization and basic RDRAM/cartridge bus reads and writes.
+2. Add host-side tests for pure components where possible. Initial tests now cover ROM byte-order normalization, RDRAM/cartridge bus reads and writes, and MI interrupt-mask behavior.
 3. Add public N64 CPU/RSP conformance ROMs before commercial-game testing.
 4. Test RDP conformance independently of full game boot.
 5. Add end-to-end boot tests with a small homebrew ROM before expanding compatibility.

@@ -25,13 +25,16 @@ This is the integration pattern to adapt. We are not importing ares's N64 core, 
 
 ## Switch graphics backend
 
-The selected target is ParaLLEl-RDP running through NVK on Switch. The compatibility work must check the pinned renderer's actual Vulkan feature requirements against the NVK implementation: Vulkan API level, compute pipelines, shader capabilities, 8/16-bit storage, image formats, synchronization, and external-memory behavior. Do not assume feature support; verify it against NVK's exposed capabilities and adapt the integration where possible. NVK remains the selected backend, and ParaLLEl-RDP remains the selected RDP implementation. Do not substitute Deko3D or a different renderer.
+The selected target is ParaLLEl-RDP running through the pinned Mesa Switch NVK provider. Its loaderless static Vulkan archive is built from `danfromtico/mesa-switch` commit `d952058cfe717439c685856a4931bfa1f3e1e3f7`. The NRO links `libvulkan.a` directly; it does not expect a Horizon system Vulkan loader or ICD. The exact ParaLLEl-RDP hard requirements and the in-project capability probe are recorded in [nvk-preflight-checkpoint.md](nvk-preflight-checkpoint.md). External host memory and subgroup acceleration are optional fallback paths.
 
 ## Current integration status
 
 - Source revision pinned to the ares-tested commit.
 - ares's DPC queueing, command-boundary, XBUS, SyncFull, VI register, and scanout logic documented as the adapter reference.
-- No renderer is initialized or linked yet. The intended Switch Vulkan provider is NVK; its feature compatibility with this pinned renderer has not yet been established.
+- Mesa Switch/NVK source is pinned in the build workflow and built as a static loaderless Vulkan provider.
+- The application includes a Vulkan physical-device capability probe.
+- The actual Switch-reported NVK capabilities have not yet been collected.
+- Granite's Vulkan device layer and ParaLLEl-RDP are not yet linked into the emulator.
 - The current machine still lacks DPC registers, RDP DMA/XBUS command collection, VI registers/timing, and a scheduler. Those interfaces must exist before the renderer can be meaningfully connected.
 - No Switch build or runtime test has been run for this dependency.
 

@@ -8,7 +8,7 @@ This repository is intended to become a standalone Switch application. It is **n
 
 The project currently has a native Switch application shell, an SD-card browser, a ROM loader, and an evolving N64 machine-memory layer. The browser recognizes `.z64`, `.n64`, and `.v64` ROMs; the loader normalizes them to canonical big-endian order. The portable VR4300 interpreter includes a partial integer ISA, initial CP0/TLB support, branch-delay-aware exception entry (`Cause.BD`/`EPC`), and initial COP1 register/control and FPU memory transfers, including FR=0 paired-register addressing. A high-level boot entry point now bypasses PIF ROM/IPL3 execution, identifies common CIC variants from the IPL3 CRC, initializes CPU boot registers, and copies the first cartridge code block to the header entry point. PIF Joybus controller status/read and the CIC-6105 challenge transform are modeled. This is an HLE bring-up path, not cycle-accurate PIF ROM or IPL3 execution; unknown CICs use a conservative 6102-style seed fallback. The CPU boot API is not yet connected to the frontend. RSP, RDP/NVK, FPU arithmetic/conversions and precise FPU exception behavior, video scanout, audio output, and full device integration remain outstanding.
 
-The Switch NRO workflow is manual-only to avoid spending build time on every development commit. Run it from the Actions tab when a substantial milestone is ready; it builds `paralelogramo.nro` in the `devkitpro/devkita64` container and uploads the `Paralelogramo-NRO` artifact.
+The NVK preflight now has a real Horizon Vulkan provider target: [danfromtico/mesa-switch](https://github.com/danfromtico/mesa-switch), pinned in the workflow to commit `d952058cfe717439c685856a4931bfa1f3e1e3f7`. It builds a loaderless static `libvulkan.a` for Switch and is linked into the NRO. The app runs a physical-device capability probe at startup. This is provider/probe integration, not proof that the Switch runtime meets every ParaLLEl-RDP requirement; the probe reports the actual device results on hardware. The manual workflow builds the pinned provider first, then the NRO.
 
 ## Frontend
 
@@ -54,6 +54,7 @@ Run the **Build Paralelogramo** workflow from the repository's Actions tab. Down
 ## Upstream references
 
 - [ParaLLEl-RDP](https://github.com/Themaister/parallel-rdp)
+- [Mesa Switch / NVK](https://github.com/danfromtico/mesa-switch)
 - [ParaLLEl-RDP standalone codebase](https://github.com/Themaister/parallel-rdp-standalone)
 - [Switchbrew libnx](https://github.com/switchbrew/libnx)
 - [Switch examples](https://github.com/switchbrew/switch-examples)

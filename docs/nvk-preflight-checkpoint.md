@@ -1,31 +1,49 @@
-# Implementation checkpoint: HLE boot foundation complete
+# NVK / ParaLLEl-RDP preflight checkpoint
 
-Checkpoint documentation commit: `46448cce280ff06059bede4bd04fe85a712fe979`. The boot implementation is in the preceding commits `047f4bb215bd1c6673c330d992def687037f1c33` and `4cbea7e4c8af73ad5040e091af34812acfa4ae8b`.
+## Provider selected and pinned
 
-## Completed at this checkpoint
+The Switch homebrew target uses [danfromtico/mesa-switch](https://github.com/danfromtico/mesa-switch), a Mesa Horizon port with a loaderless NVK Vulkan implementation for the Tegra X1 GM20B. The workflow pins source commit `d952058cfe717439c685856a4931bfa1f3e1e3f7` (Mesa 26.3.1).
 
-- ROM header entry-point extraction with a safe fallback.
-- Initial cartridge code block copy from ROM offset `0x1000` into RDRAM at the physical entry point.
-- VR4300 reset and conventional initial boot argument registers.
-- Initial SP/DPC reset state; SP remains halted until an RSP task is submitted.
-- IPL3 CRC-32 recognition for common CIC-6101/6102/6103/6105/6106 bootcode fingerprints.
-- CIC-6105 PIF challenge transformation; non-6105 CICs use the standard nibble-complement challenge path.
-- Regression tests added for HLE handoff and challenge processing.
+The Switch port builds a static `libvulkan.a`; the application links it directly. There is no system Vulkan loader or ICD installation step. Its Horizon backend owns GPU memory, VM, command submission, syncpoint fences, and cache maintenance.
 
-## Explicit scope boundary
+Documented Horizon limitations include no POSIX file descriptors or DMA-BUF, and no `VK_KHR_external_memory_fd`, `VK_EXT_external_memory_dma_buf`, or `VK_EXT_map_memory_placed`. ParaLLEl-RDP's external-host-memory import is optional: the pinned renderer explicitly falls back to a slower staging/device-buffer path when `VK_EXT_external_memory_host` is unavailable.
 
-This is an HLE handoff, not original PIF ROM or IPL3 emulation. It bypasses the CIC hello/seed serial exchange and IPL2 checksum verification. It does not yet support warm-reset boot, all CIC variants, region-specific details, or every PIF Joybus peripheral. Unknown IPL3 fingerprints are marked unknown and use a 6102-style seed fallback.
+## Requirements extracted from the pinned ParaLLEl-RDP revision
 
-The boot API is not yet wired into the Switch frontend. The new regression tests have not been built or run. No NRO build has been triggered.
+ParaLLEl-RDP pin: `1cecd042b2619bc505c12bfdc713808386f2b54d`.
 
-## Next implementation milestone: NVK
+Direct hard requirements from `Renderer::init_caps()` and the pinned VI/RDP source:
 
-The next focused task is to establish the Switch NVK Vulkan runtime contract before wiring the pinned ParaLLEl-RDP renderer:
+- Vulkan 1.2.
+- Vulkan 1.1 `storageBuffer16BitAccess`.
+- Vulkan 1.2 `storageBuffer8BitAccess`.
+- A queue family supporting both graphics and compute.
+- `VK_FORMAT_R8_UINT`, `VK_FORMAT_R16G16B16A16_UINT`, and `VK_FORMAT_R32G32B32A32_SINT` uniform texel-buffer support.
+- `VK_FORMAT_R8G8B8A8_UINT` storage-image, sampled-image, and color-attachment support.
+- `VK_FORMAT_R8G8B8A8_UNORM` color-attachment, sampled-image, transfer-source, and transfer-destination support.
 
-1. Determine the actual NVK provider/runtime available to Horizon homebrew and how it is exposed to libvulkan.
-2. Add a minimal Vulkan instance/device capability probe in the project, without starting the full emulator build.
-3. Check the required Vulkan version, extensions, queue families, compute support, shader capabilities, storage/image formats, synchronization, and memory import/export behavior.
-4. Compare the observed capabilities against the exact pinned ParaLLEl-RDP revision.
-5. Record concrete incompatibilities and resolve them while retaining NVK and ParaLLEl-RDP.
+Optional acceleration/fallback paths:
 
-Do not switch to Deko3D or another renderer. Do not trigger the first emulator test build at this checkpoint.
+- `shaderInt8` and `shaderInt16` enable smaller integer arithmetic; the renderer falls back to 32-bit arithmetic.
+- Compute subgroup operations (basic, ballot, vote, arithmetic) and subgroup size 32–64 enable optimized tile/depth paths; the renderer has non-subgroup paths.
+- `VK_EXT_external_memory_host` is optional; without it, ParaLLEl-RDP copies RDRAM through staging/device buffers.
+- Timeline semaphore capability is reported for planning, but it is not treated as a hard preflight requirement by the current pinned `init_caps()` check.
+
+## In-project probe
+
+`source/vulkan_probe.c` creates a Vulkan 1.2 instance, selects a physical device with a graphics+compute queue, queries Vulkan 1.1/1.2 feature structures, subgroup properties, the required texel-buffer and VI/RDP image formats, and the optional external-host-memory extension. The Switch frontend displays the device name, API version, hard-requirement result, and optional feature status.
+
+The probe is independent of ParaLLEl-RDP initialization. It establishes the provider's runtime capabilities before Granite and the renderer are integrated.
+
+## Build path
+
+The manual GitHub Actions workflow checks out Mesa Switch at the exact pin, runs its Docker-based `build-switch.sh` cross-build, packages the resulting `libvulkan.a` and matching Khronos headers, installs them into devkitPro portlibs, and links the NRO against that SDK.
+
+The workflow has not been run and the probe has not been executed on a Switch. Therefore the provider and probe are integrated into the build path, but actual hardware capability results remain unverified.
+
+## Remaining after this checkpoint
+
+- Run the manual workflow and read the physical-device probe output on Switch.
+- Resolve any missing hard requirements while retaining NVK and ParaLLEl-RDP.
+- Integrate Granite's Vulkan device layer and ParaLLEl-RDP after confirming the runtime feature set.
+- Implement DPC command collection, XBUS mode, SyncFull synchronization, VI register forwarding, and scanout presentation.

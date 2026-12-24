@@ -6,6 +6,22 @@
 #include "browser.h"
 #include "machine.h"
 #include "rom.h"
+#include "vulkan_probe.h"
+
+static N64VulkanProbe vulkan_probe;
+
+static void draw_vulkan_status(void)
+{
+    printf("NVK preflight: ");
+    if (!vulkan_probe.instance_created) { printf("Vulkan instance creation failed\\n"); return; }
+    if (!vulkan_probe.device_found) { printf("no graphics+compute device found\\n"); return; }
+    printf("%s Vulkan %u.%u.%u\\n", vulkan_probe.device_name, VK_VERSION_MAJOR(vulkan_probe.api_version), VK_VERSION_MINOR(vulkan_probe.api_version), VK_VERSION_PATCH(vulkan_probe.api_version));
+    printf("RDP core requirements: %s (storage16=%s storage8=%s)\\n", vulkan_probe.core_requirements_met ? "PASS" : "FAIL", vulkan_probe.storage_buffer_16bit ? "yes" : "no", vulkan_probe.storage_buffer_8bit ? "yes" : "no");
+    printf("Texel formats R8/RGBA16/RGBA32: %s/%s/%s\\n", vulkan_probe.r8_uint_uniform_texel ? "yes" : "no", vulkan_probe.rgba16_uint_uniform_texel ? "yes" : "no", vulkan_probe.rgba32_sint_uniform_texel ? "yes" : "no");
+    printf("Image formats UINT storage/sample/color=%s/%s; UNORM=%s\\n", vulkan_probe.rgba8_uint_storage_sampled ? "yes" : "no", vulkan_probe.rgba8_uint_color_attachment ? "yes" : "no", vulkan_probe.rgba8_unorm_color_sampled_transfer ? "yes" : "no");
+    printf("Optional int8/int16=%s/%s subgroup=%s timeline=%s host-import=%s\\n", vulkan_probe.shader_int8 ? "yes" : "no", vulkan_probe.shader_int16 ? "yes" : "no", (vulkan_probe.subgroup_compute && vulkan_probe.subgroup_required_ops && vulkan_probe.subgroup_size_32_to_64) ? "usable" : "limited", vulkan_probe.timeline_semaphore ? "yes" : "no", vulkan_probe.external_memory_host ? "yes" : "no");
+}
+
 
 #define LIST_ROWS 18
 
@@ -112,6 +128,7 @@ int main(int argc, char *argv[])
     (void)argv;
 
     consoleInit(NULL);
+    (void)n64_vulkan_probe(&vulkan_probe);
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
 
     PadState pad;

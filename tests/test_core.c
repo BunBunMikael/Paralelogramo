@@ -439,7 +439,7 @@ static void test_vr4300_eret_error_level_and_exception_level(void)
     assert(n64_bus_write32(&machine,0x100u,eret));
     N64Cpu cpu; n64_cpu_reset(&cpu);
     cpu.pc=0xffffffff80000100ull;cpu.next_pc=cpu.pc+4;
-    cpu.cp0[12]|=1ull<<2;
+    cpu.cp0[12]|=(1ull<<2)|(1ull<<1);
     cpu.cp0[30]=0xffffffff80002000ull;
     assert(n64_cpu_step(&cpu,&machine));
     assert(cpu.pc==0xffffffff80002000ull);

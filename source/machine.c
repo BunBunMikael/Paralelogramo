@@ -356,11 +356,71 @@ static void ai_begin_head(N64Machine *m)
         return;
     N64AiDma *dma = &m->ai_dma[m->ai_dma_head];
     uint64_t samples = (dma->length + 3u) / 4u;
-    dma->cycles_remaining = samples * ((uint64_t)m->ai_regs[4] + 1u);
+    dma->sample_offset = 0;
+    dma->sample_phase = 0;
+    dma->sample_period = m->ai_regs[4] + 1u;
+    dma->cycles_remaining = samples * dma->sample_period;
     if (!dma->cycles_remaining)
         dma->cycles_remaining = 1;
     m->ai_regs[0] = dma->address;
     m->ai_regs[1] = dma->length;
+}
+
+static void ai_audio_push(N64Machine *m, int16_t left, int16_t right)
+{
+    if (m->ai_audio_count == N64_AI_AUDIO_CAPACITY) {
+        m->ai_audio_head = (m->ai_audio_head + 1u) % N64_AI_AUDIO_CAPACITY;
+        m->ai_audio_count--;
+    }
+    uint32_t tail = (m->ai_audio_head + m->ai_audio_count) % N64_AI_AUDIO_CAPACITY;
+    m->ai_audio_samples[tail][0] = left;
+    m->ai_audio_samples[tail][1] = right;
+    m->ai_audio_count++;
+}
+
+static void ai_generate_samples(N64Machine *m, N64AiDma *dma, uint32_t cycles)
+{
+    if (!m->rdram || !m->rdram_size || !dma->sample_period)
+        return;
+    dma->sample_phase += cycles;
+    while (dma->sample_phase >= dma->sample_period &&
+           dma->sample_offset * 4u + 3u < dma->length) {
+        uint32_t address = (dma->address + dma->sample_offset * 4u) &
+                           (uint32_t)(m->rdram_size - 1u);
+        const uint8_t *sample = m->rdram + address;
+        int16_t left = (int16_t)(((uint16_t)sample[0] << 8) | sample[1]);
+        int16_t right = (int16_t)(((uint16_t)sample[2] << 8) | sample[3]);
+        ai_audio_push(m, left, right);
+        dma->sample_offset++;
+        dma->sample_phase -= dma->sample_period;
+    }
+}
+
+bool n64_machine_audio_pop(N64Machine *m, int16_t *left, int16_t *right)
+{
+    if (!m || !left || !right || !m->ai_audio_count)
+        return false;
+    *left = m->ai_audio_samples[m->ai_audio_head][0];
+    *right = m->ai_audio_samples[m->ai_audio_head][1];
+    m->ai_audio_head = (m->ai_audio_head + 1u) % N64_AI_AUDIO_CAPACITY;
+    m->ai_audio_count--;
+    return true;
+}
+
+uint32_t n64_machine_audio_sample_rate(const N64Machine *m)
+{
+    if (!m)
+        return 0;
+    uint32_t dac_period = (m->ai_regs[4] & 0x3ffu) + 1u;
+    uint32_t clock = 48681812u;
+    if (m->rom) {
+        uint8_t country = m->rom->country_code;
+        if (country == 'D' || country == 'F' || country == 'I' ||
+            country == 'P' || country == 'S' || country == 'U' ||
+            country == 'X' || country == 'Y')
+            clock = 49656530u;
+    }
+    return clock / dac_period;
 }
 
 static bool ai_enqueue(N64Machine *m, uint32_t length)
@@ -845,13 +905,13 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
 
         if (machine->ai_dma_count) {
             N64AiDma *dma = &machine->ai_dma[machine->ai_dma_head];
+            ai_generate_samples(machine, dma, step);
             if (dma->cycles_remaining <= step) {
                 dma->cycles_remaining = 0;
                 ai_complete_head(machine);
             } else {
                 dma->cycles_remaining -= step;
-                machine->ai_regs[1] = (uint32_t)(dma->cycles_remaining /
-                    ((uint64_t)machine->ai_regs[4] + 1u) * 4u);
+                machine->ai_regs[1] = dma->length - dma->sample_offset * 4u;
             }
         }
 

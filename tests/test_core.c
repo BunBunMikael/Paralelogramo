@@ -196,6 +196,10 @@ static void test_vi_and_ai_timing(void)
     assert(machine.mi_intr & N64_MI_INTR_VI);
 
     n64_machine_clear_interrupt(&machine, N64_MI_INTR_VI);
+    assert(n64_bus_write32(&machine, 0x1000u, 0x1234fffeu));
+    assert(n64_bus_write32(&machine, 0x1004u, 0x80007fffu));
+    assert(n64_bus_write32(&machine, 0x1008u, 0x0102fdfcu));
+    assert(n64_bus_write32(&machine, 0x100cu, 0x4567ba98u));
     assert(n64_bus_write32(&machine, 0x04500010u, 7u)); /* AI_DACRATE */
     assert(n64_bus_write32(&machine, 0x04500000u, 0x1000u));
     assert(n64_bus_write32(&machine, 0x04500004u, 16u)); /* four stereo samples */
@@ -206,6 +210,11 @@ static void test_vi_and_ai_timing(void)
     n64_machine_advance_cycles(&machine, 1u);
     assert(machine.mi_intr & N64_MI_INTR_AI);
     assert(n64_bus_read32(&machine, 0x0450000cu, &status) && status == 0u);
+    int16_t left = 0, right = 0;
+    assert(n64_machine_audio_pop(&machine, &left, &right));
+    assert(left == 0x1234 && right == -2);
+    assert(n64_machine_audio_pop(&machine, &left, &right));
+    assert(left == (int16_t)0x8000 && right == 0x7fff);
 
     n64_machine_destroy(&machine);
     rom_unload(&rom);

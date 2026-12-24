@@ -10,6 +10,7 @@
 #include "rom.h"
 #include "rdp_vulkan.h"
 #include "rsp.h"
+#include "audio.h"
 #include "vulkan_probe.h"
 
 static N64VulkanProbe vulkan_probe;
@@ -181,6 +182,7 @@ int main(int argc, char *argv[])
 
     consoleInit(NULL);
     (void)n64_vulkan_probe(&vulkan_probe);
+    bool audio_ready = n64_audio_init();
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
 
     PadState pad;
@@ -225,6 +227,8 @@ int main(int argc, char *argv[])
                 if (machine.rdp_backend)
                     n64_rdp_vulkan_begin_frame(machine.rdp_backend);
                 n64_cpu_run(&cpu, &machine, 1562500u);
+                if (audio_ready)
+                    n64_audio_update(&machine);
                 if (machine.rdp_backend) {
                     unsigned width = 0, height = 0;
                     const uint8_t *rgba = n64_rdp_vulkan_scanout(
@@ -317,6 +321,8 @@ int main(int argc, char *argv[])
     n64_machine_destroy(&machine);
     rom_unload(&rom);
     fsdevUnmountDevice("sdmc");
+    if (audio_ready)
+        n64_audio_exit();
     consoleExit(NULL);
     return 0;
 }

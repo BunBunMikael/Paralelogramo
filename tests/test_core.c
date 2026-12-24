@@ -268,8 +268,8 @@ static void test_vr4300_integer_execution(void)
     /* Program at KSEG0: t0=5, t1=7, t2=t0+t1, store/load t2. */
     const uint32_t program[] = {
         enc_i(0x09,0,8,5), enc_i(0x09,0,9,7),
-        enc_r(8,9,10,0x21), enc_i(0x2b,0,10,0x200),
-        enc_i(0x23,0,11,0x200), 0
+        enc_r(8,9,10,0x21), enc_i(0x2b,12,10,0),
+        enc_i(0x23,12,11,0), 0
     };
     for (unsigned i=0;i<sizeof(program)/sizeof(program[0]);i++)
         assert(n64_bus_write32(&machine,0x100u+i*4u,program[i]));
@@ -278,6 +278,7 @@ static void test_vr4300_integer_execution(void)
     n64_cpu_reset(&cpu);
     cpu.pc=0xffffffff80000100ull;
     cpu.next_pc=cpu.pc+4;
+    cpu.gpr[12]=0xffffffff80000200ull;
     n64_cpu_run(&cpu,&machine,5);
     assert(cpu.gpr[8]==5);
     assert(cpu.gpr[9]==7);
@@ -305,11 +306,12 @@ static void test_vr4300_64bit_arithmetic_and_lld_scd(void)
         enc_i(0x09,0,9,1),                  /* t1 = 1 */
         enc_r(8,9,10,0x2c),                 /* DADD t2,t0,t1 (no overflow) */
         enc_r(8,9,11,0x2e),                 /* DSUB t3,t0,t1 */
-        enc_i(0x34,0,12,0x300),             /* LLD t4,0x300(zero) */
-        enc_i(0x3c,0,12,0x300)              /* SCD t4,0x300(zero) */
+        enc_i(0x34,13,12,0),                    /* LLD t4,0(t5) */
+        enc_i(0x3c,13,12,0)                 /* SCD t4,0(t5) */
     };
     for(unsigned i=0;i<7;i++) assert(n64_bus_write32(&machine,0x100u+i*4u,program[i]));
     N64Cpu cpu; n64_cpu_reset(&cpu); cpu.pc=0xffffffff80000100ull;cpu.next_pc=cpu.pc+4;
+    cpu.gpr[13]=0xffffffff80000300ull;
     n64_cpu_run(&cpu,&machine,7);
     assert(cpu.gpr[10]==0x80000000ull);
     assert(cpu.gpr[11]==0x7ffffffeull);
@@ -333,19 +335,19 @@ static void test_vr4300_ll_sc_dma_and_store_invalidation(void)
     assert(n64_bus_write32(&machine, 0x304u, 0x55667788u));
 
     const uint32_t program[] = {
-        enc_i(0x09, 0, 8, 0x300),  /* t0 = LL address */
         enc_i(0x30, 8, 9, 0),      /* LL t1,0(t0) */
         enc_i(0x2b, 8, 0, 4),      /* SW zero,4(t0): same reservation granule */
         enc_i(0x38, 8, 9, 0)       /* SC t1,0(t0) must fail */
     };
-    for (unsigned i = 0; i < 4; i++)
+    for (unsigned i = 0; i < 3; i++)
         assert(n64_bus_write32(&machine, 0x100u + i * 4u, program[i]));
 
     N64Cpu cpu;
     n64_cpu_reset(&cpu);
     cpu.pc = 0xffffffff80000100ull;
     cpu.next_pc = cpu.pc + 4u;
-    n64_cpu_run(&cpu, &machine, 4u);
+    cpu.gpr[8] = 0xffffffff80000300ull;
+    n64_cpu_run(&cpu, &machine, 3u);
     assert(cpu.gpr[9] == 0u);
     uint32_t word = 0;
     assert(n64_bus_read32(&machine, 0x300u, &word) && word == 0x11223344u);
@@ -364,7 +366,7 @@ static void test_vr4300_ll_sc_dma_and_store_invalidation(void)
     n64_cpu_reset(&cpu);
     cpu.pc = 0xffffffff80000120ull;
     cpu.next_pc = cpu.pc + 4u;
-    cpu.gpr[8] = 0x300u;
+    cpu.gpr[8] = 0xffffffff80000300ull;
     assert(n64_cpu_step(&cpu, &machine));
     assert(n64_bus_write32(&machine, 0x0404000cu, 7u)); /* SP_WR_LEN: 8-byte DMA */
     assert(n64_cpu_step(&cpu, &machine));
@@ -384,7 +386,6 @@ static void test_vr4300_ll_sc_exact_address_reservation(void)
     N64Machine machine={0}; assert(n64_machine_init(&machine,&rom));
     assert(n64_bus_write32(&machine,0x300u,0x11223344u));
     const uint32_t program[] = {
-        enc_i(0x09,0,8,0x300),       /* t0 = reservation address */
         enc_i(0x30,8,9,0),           /* ll t1,0(t0) */
         enc_i(0x09,0,10,0x5566),     /* t2 = replacement */
         enc_i(0x38,8,10,0),          /* sc t2,0(t0) */
@@ -392,9 +393,10 @@ static void test_vr4300_ll_sc_exact_address_reservation(void)
         enc_i(0x09,0,12,0x7788),     /* t4 = replacement */
         enc_i(0x38,8,12,4)           /* sc t4,4(t0), must fail */
     };
-    for(unsigned i=0;i<7;i++) assert(n64_bus_write32(&machine,0x100u+i*4u,program[i]));
+    for(unsigned i=0;i<6;i++) assert(n64_bus_write32(&machine,0x100u+i*4u,program[i]));
     N64Cpu cpu; n64_cpu_reset(&cpu); cpu.pc=0xffffffff80000100ull;cpu.next_pc=cpu.pc+4;
-    n64_cpu_run(&cpu,&machine,7);
+    cpu.gpr[8]=0xffffffff80000300ull;
+    n64_cpu_run(&cpu,&machine,6);
     assert(cpu.gpr[10]==1u);
     assert(cpu.gpr[12]==0u);
     uint32_t word=0; assert(n64_bus_read32(&machine,0x300u,&word)&&word==0x5566u);
@@ -463,15 +465,16 @@ static void test_vr4300_cop1_register_transfers(void)
     N64Machine machine={0}; assert(n64_machine_init(&machine,&rom));
     assert(n64_bus_write32(&machine,0x300u,0x3f800000u));
     const uint32_t program[]={
-        enc_i(0x09,0,8,0x300), enc_i(0x31,8,2,0),
+        enc_i(0x31,8,2,0),
         (0x11u<<26)|(9u<<16)|(2u<<11),
         (0x11u<<26)|(4u<<21)|(9u<<16)|(3u<<11),
         enc_i(0x39,8,3,4)
     };
-    for(unsigned i=0;i<5;i++) assert(n64_bus_write32(&machine,0x100u+i*4u,program[i]));
+    for(unsigned i=0;i<4;i++) assert(n64_bus_write32(&machine,0x100u+i*4u,program[i]));
     N64Cpu cpu; n64_cpu_reset(&cpu); cpu.cp0[12]|=1ull<<29;
     cpu.pc=0xffffffff80000100ull; cpu.next_pc=cpu.pc+4u;
-    n64_cpu_run(&cpu,&machine,5);
+    cpu.gpr[8]=0xffffffff80000300ull;
+    n64_cpu_run(&cpu,&machine,4);
     assert((uint32_t)cpu.fpr[2]==0x3f800000u);
     assert(cpu.gpr[9]==0xffffffff3f800000ull);
     uint32_t word=0; assert(n64_bus_read32(&machine,0x304u,&word)&&word==0x3f800000u);
@@ -761,12 +764,12 @@ static void test_vr4300_unaligned_64bit_memory_ops(void)
     n64_cpu_reset(&cpu);
     cpu.pc = 0xffffffff80000100ull;
     cpu.next_pc = cpu.pc + 4u;
-    cpu.gpr[8] = 0x301u;
+    cpu.gpr[8] = 0xffffffff80000301ull;
     cpu.gpr[9] = 0xaabbccddeeff0011ull;
     assert(n64_cpu_step(&cpu, &machine));
     assert(cpu.gpr[9] == 0x0203040506070811ull);
 
-    cpu.gpr[8] = 0x305u;
+    cpu.gpr[8] = 0xffffffff80000305ull;
     cpu.gpr[9] = 0xaabbccddeeff0011ull;
     assert(n64_cpu_step(&cpu, &machine));
     assert(cpu.gpr[9] == 0xaabb010203040506ull);
@@ -940,12 +943,10 @@ static void test_vr4300_unaligned_word_access(void)
     assert(n64_bus_write32(&machine,0x304u,0x55667788u));
 
     const uint32_t program[] = {
-        enc_i(0x09,0,8,0x300),       /* t0 = source */
         enc_i(0x0f,0,9,0xaabb),      /* t1 = 0xaabb0000 */
         enc_i(0x0d,9,9,0xccdd),      /* t1 = 0xaabbccdd */
         enc_i(0x22,8,9,1),           /* lwl t1, 1(t0) */
         enc_i(0x26,8,9,4),           /* lwr t1, 4(t0) */
-        enc_i(0x09,0,10,0x400),      /* t2 = destination */
         enc_i(0x2a,10,9,1),          /* swl t1, 1(t2) */
         enc_i(0x2e,10,9,4)           /* swr t1, 4(t2) */
     };
@@ -956,7 +957,9 @@ static void test_vr4300_unaligned_word_access(void)
     n64_cpu_reset(&cpu);
     cpu.pc=0xffffffff80000100ull;
     cpu.next_pc=cpu.pc+4;
-    n64_cpu_run(&cpu,&machine,8);
+    cpu.gpr[8]=0xffffffff80000300ull;
+    cpu.gpr[10]=0xffffffff80000400ull;
+    n64_cpu_run(&cpu,&machine,6);
     assert(cpu.gpr[9]==0x22334455u);
     uint32_t word=0;
     assert(n64_bus_read32(&machine,0x401u,&word) && word==0x22334455u);

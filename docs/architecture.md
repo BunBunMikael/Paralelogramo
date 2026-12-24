@@ -88,4 +88,4 @@ These should be modeled behind the machine bus instead of implemented as ad-hoc 
 
 ## Current implementation boundary
 
-The current code implements the libnx application shell, SD browser, ROM loading/byte-order normalization, and an initial machine memory layer. The machine layer currently allocates base 4 MiB RDRAM and maps cartridge ROM reads; it is not yet a complete N64 bus. VR4300 execution, RCP MMIO/registers, RSP, RDP integration, audio, boot/PIF/CIC behavior, and save devices remain unimplemented.
+The current code implements the libnx application shell, SD browser, ROM loading/byte-order normalization, base 4 MiB RDRAM, cartridge ROM reads, and the initial MI mode/version/interrupt/mask registers. MI interrupt sources can be raised/cleared and are aggregated through the mask into a CPU-pending state. It is not yet a complete N64 bus. VR4300 execution, the remaining RCP MMIO/registers and devices, RSP, RDP integration, audio, boot/PIF/CIC behavior, and save devices remain unimplemented.

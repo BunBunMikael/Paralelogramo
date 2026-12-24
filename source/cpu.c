@@ -2,6 +2,7 @@
 #include "rsp.h"
 
 #include <limits.h>
+#include <float.h>
 #include <math.h>
 #include <string.h>
 
@@ -89,14 +90,65 @@ static void fpr_write_double(N64Cpu *c, unsigned index, double value)
     fpr_write64(c, index, bits);
 }
 
-static double fpu_round_mode(double value, unsigned mode)
+enum {
+    FPU_EX_INEXACT   = 1u << 0,
+    FPU_EX_UNDERFLOW = 1u << 1,
+    FPU_EX_OVERFLOW  = 1u << 2,
+    FPU_EX_DIVZERO   = 1u << 3,
+    FPU_EX_INVALID   = 1u << 4
+};
+
+static long double fpu_round_mode(long double value, unsigned mode)
 {
     switch (mode & 3u) {
-    case 1: return trunc(value);
-    case 2: return ceil(value);
-    case 3: return floor(value);
-    default: return nearbyint(value);
+    case 1: return truncl(value);
+    case 2: return ceill(value);
+    case 3: return floorl(value);
+    default: return nearbyintl(value);
     }
+}
+
+static void fpu_begin_instruction(N64Cpu *c)
+{
+    c->fpu_exception_pending = false;
+    c->fcr31 &= ~(0x1fu << 12);
+}
+
+static bool fpu_raise(N64Cpu *c, unsigned exceptions)
+{
+    exceptions &= 0x1fu;
+    c->fcr31 |= exceptions << 2;   /* FCSR sticky Flags. */
+    c->fcr31 |= exceptions << 12; /* FCSR per-instruction Cause. */
+    c->fpu_exception_pending = (exceptions & ((c->fcr31 >> 7) & 0x1fu)) != 0;
+    return c->fpu_exception_pending;
+}
+
+static bool fpu_convert_integer(N64Cpu *c, unsigned fd, long double source,
+                                bool is_long, unsigned mode)
+{
+    long double rounded = fpu_round_mode(source, mode);
+    unsigned exceptions = 0;
+    uint64_t result;
+
+    if (!isfinite(source) ||
+        (is_long
+            ? (rounded < -9223372036854775808.0L || rounded >= 9223372036854775808.0L)
+            : (rounded < -2147483648.0L || rounded >= 2147483648.0L))) {
+        exceptions = FPU_EX_INVALID;
+        result = is_long ? 0x8000000000000000ull : 0x80000000u;
+    } else {
+        if (rounded != source)
+            exceptions |= FPU_EX_INEXACT;
+        result = is_long ? (uint64_t)(int64_t)rounded : (uint32_t)(int32_t)rounded;
+    }
+
+    if (fpu_raise(c, exceptions))
+        return true;
+    if (is_long)
+        fpr_write64(c, fd, result);
+    else
+        fpr_write32(c, fd, (uint32_t)result);
+    return true;
 }
 
 static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
@@ -107,31 +159,63 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
     if (fmt != 16u && fmt != 17u && fmt != 20u && fmt != 21u)
         return false;
 
-    /* Keep single-precision operations in the FPU's 24-bit significand path.
-     * Promoting operands to double here can introduce a double-rounding error. */
-    if (fmt == 16u && fn <= 0x07u) {
-        float lhs = fpr_read_float(c, fs);
-        float rhs = fpr_read_float(c, ft);
-        float value;
-        switch (fn) {
-        case 0x00: value = lhs + rhs; break;
-        case 0x01: value = lhs - rhs; break;
-        case 0x02: value = lhs * rhs; break;
-        case 0x03: value = lhs / rhs; break;
-        case 0x04: value = sqrtf(lhs); break;
-        case 0x05: value = fabsf(lhs); break;
-        case 0x06: value = lhs; break;
-        default: value = -lhs; break;
+    fpu_begin_instruction(c);
+
+    long double source;
+    if (fmt == 16u) source = (long double)fpr_read_float(c, fs);
+    else if (fmt == 17u) source = (long double)fpr_read_double(c, fs);
+    else if (fmt == 20u) source = (long double)(int32_t)fpr_read32(c, fs);
+    else source = (long double)(int64_t)fpr_read64(c, fs);
+
+    if (fmt == 20u || fmt == 21u) {
+        if (fn == 0x20u) {
+            float rounded = (float)source;
+            unsigned exceptions = 0;
+            if (isfinite(source)) {
+                if (isinf(rounded))
+                    exceptions |= FPU_EX_OVERFLOW | FPU_EX_INEXACT;
+                else if ((long double)rounded != source) {
+                    exceptions |= FPU_EX_INEXACT;
+                    if (fabsl(source) < FLT_MIN)
+                        exceptions |= FPU_EX_UNDERFLOW;
+                }
+            }
+            if (fpu_raise(c, exceptions))
+                return true;
+            fpr_write_float(c, fd, rounded);
+            return true;
         }
-        fpr_write_float(c, fd, value);
-        return true;
+        if (fn == 0x21u) {
+            double rounded = (double)source;
+            unsigned exceptions = 0;
+            if (isfinite(source)) {
+                if (isinf(rounded))
+                    exceptions |= FPU_EX_OVERFLOW | FPU_EX_INEXACT;
+                else if ((long double)rounded != source) {
+                    exceptions |= FPU_EX_INEXACT;
+                    if (fabsl(source) < DBL_MIN)
+                        exceptions |= FPU_EX_UNDERFLOW;
+                }
+            }
+            if (fpu_raise(c, exceptions))
+                return true;
+            fpr_write_double(c, fd, rounded);
+            return true;
+        }
+        return false;
     }
-    if (fmt == 16u && fn >= 0x30u && fn <= 0x3fu) {
-        float lhs = fpr_read_float(c, fs);
-        float rhs = fpr_read_float(c, ft);
-        bool unordered = isnan(lhs) || isnan(rhs);
-        bool equal = !unordered && lhs == rhs;
-        bool less = !unordered && lhs < rhs;
+
+    long double rhs = source_double
+        ? (long double)fpr_read_double(c, ft)
+        : (long double)fpr_read_float(c, ft);
+
+    if (fn >= 0x30u && fn <= 0x3fu) {
+        bool unordered = isnan(source) || isnan(rhs);
+        bool equal = !unordered && source == rhs;
+        bool less = !unordered && source < rhs;
+        unsigned exceptions = (unordered && (fn & 8u)) ? FPU_EX_INVALID : 0u;
+        if (fpu_raise(c, exceptions))
+            return true;
         unsigned condition = (ins >> 8) & 7u;
         unsigned cc_bit = condition == 0u ? 23u : 24u + condition;
         bool test = ((fn & 1u) && unordered) ||
@@ -142,76 +226,98 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
         return true;
     }
 
-    double source;
-    if (fmt == 16u) source = (double)fpr_read_float(c, fs);
-    else if (fmt == 17u) source = fpr_read_double(c, fs);
-    else if (fmt == 20u) source = (double)(int32_t)fpr_read32(c, fs);
-    else source = (double)(int64_t)fpr_read64(c, fs);
+    if (fn >= 0x08u && fn <= 0x0fu) {
+        unsigned mode = fn & 3u;
+        bool is_long = fn <= 0x0bu;
+        return fpu_convert_integer(c, fd, source, is_long, mode);
+    }
 
-    if (fmt == 16u || fmt == 17u) {
-        double rhs = source_double ? fpr_read_double(c, ft) : (double)fpr_read_float(c, ft);
-        double value;
-        switch (fn) {
-        case 0x00: value = source + rhs; break;
-        case 0x01: value = source - rhs; break;
-        case 0x02: value = source * rhs; break;
-        case 0x03: value = source / rhs; break;
-        case 0x04: value = sqrt(source); break;
-        case 0x05: value = fabs(source); break;
-        case 0x06: value = source; break;
-        case 0x07: value = -source; break;
-        case 0x08: case 0x09: case 0x0a: case 0x0b:
-        case 0x0c: case 0x0d: case 0x0e: case 0x0f: {
-            unsigned mode = (fn == 0x08 || fn == 0x0c) ? 0u :
-                            (fn == 0x09 || fn == 0x0d) ? 1u :
-                            (fn == 0x0a || fn == 0x0e) ? 2u : 3u;
-            double rounded = fpu_round_mode(source, mode);
-            if (fn <= 0x0bu)
-                fpr_write64(c, fd, (uint64_t)(int64_t)rounded);
-            else
-                fpr_write32(c, fd, (uint32_t)(int32_t)rounded);
-            return true;
-        }
-        case 0x20: fpr_write_float(c, fd, (float)source); return true;
-        case 0x21: fpr_write_double(c, fd, source); return true;
-        case 0x24:
-            fpr_write32(c, fd, (uint32_t)(int32_t)fpu_round_mode(source, c->fcr31 & 3u));
-            return true;
-        case 0x25:
-            fpr_write64(c, fd, (uint64_t)(int64_t)fpu_round_mode(source, c->fcr31 & 3u));
-            return true;
-        default:
-            if (fn >= 0x30u && fn <= 0x3fu) {
-                bool unordered = isnan(source) || isnan(rhs);
-                bool equal = !unordered && source == rhs;
-                bool less = !unordered && source < rhs;
-                unsigned condition = (ins >> 8) & 7u;
-                unsigned cc_bit = condition == 0u ? 23u : 24u + condition;
-                bool test = ((fn & 1u) && unordered) ||
-                            ((fn & 2u) && equal) ||
-                            ((fn & 4u) && less);
-                if (test) c->fcr31 |= 1u << cc_bit;
-                else c->fcr31 &= ~(1u << cc_bit);
-                return true;
+    if (fn == 0x24u || fn == 0x25u)
+        return fpu_convert_integer(c, fd, source, fn == 0x25u, c->fcr31 & 3u);
+
+    if (fn == 0x20u || fn == 0x21u) {
+        unsigned exceptions = 0;
+        if (fn == 0x20u) {
+            float rounded = (float)source;
+            if (isfinite(source)) {
+                if (isinf(rounded))
+                    exceptions |= FPU_EX_OVERFLOW | FPU_EX_INEXACT;
+                else if ((long double)rounded != source) {
+                    exceptions |= FPU_EX_INEXACT;
+                    if (fabsl(source) < FLT_MIN)
+                        exceptions |= FPU_EX_UNDERFLOW;
+                }
             }
-            return false;
+            if (fpu_raise(c, exceptions))
+                return true;
+            fpr_write_float(c, fd, rounded);
+        } else {
+            double rounded = (double)source;
+            if (isfinite(source)) {
+                if (isinf(rounded))
+                    exceptions |= FPU_EX_OVERFLOW | FPU_EX_INEXACT;
+                else if ((long double)rounded != source) {
+                    exceptions |= FPU_EX_INEXACT;
+                    if (fabsl(source) < DBL_MIN)
+                        exceptions |= FPU_EX_UNDERFLOW;
+                }
+            }
+            if (fpu_raise(c, exceptions))
+                return true;
+            fpr_write_double(c, fd, rounded);
         }
-        if (source_double) fpr_write_double(c, fd, value);
-        else fpr_write_float(c, fd, (float)value);
         return true;
     }
 
-    if (fn == 0x20u) { fpr_write_float(c, fd, (float)source); return true; }
-    if (fn == 0x21u) { fpr_write_double(c, fd, source); return true; }
-    if (fn == 0x24u) {
-        fpr_write32(c, fd, (uint32_t)(int32_t)fpu_round_mode(source, c->fcr31 & 3u));
-        return true;
+    long double exact;
+    switch (fn) {
+    case 0x00: exact = source + rhs; break;
+    case 0x01: exact = source - rhs; break;
+    case 0x02: exact = source * rhs; break;
+    case 0x03: exact = source / rhs; break;
+    case 0x04: exact = sqrtl(source); break;
+    case 0x05: exact = fabsl(source); break;
+    case 0x06: exact = source; break;
+    case 0x07: exact = -source; break;
+    default: return false;
     }
-    if (fn == 0x25u) {
-        fpr_write64(c, fd, (uint64_t)(int64_t)fpu_round_mode(source, c->fcr31 & 3u));
-        return true;
+
+    unsigned exceptions = 0;
+    if ((isnan(exact) && !isnan(source) && !isnan(rhs)) ||
+        (fn == 0x04u && source < 0.0L) ||
+        (fn == 0x03u && source == 0.0L && rhs == 0.0L)) {
+        exceptions |= FPU_EX_INVALID;
+    } else if (fn == 0x03u && rhs == 0.0L && isfinite(source)) {
+        exceptions |= FPU_EX_DIVZERO;
+    } else if (isfinite(source) && (fn == 0x04u || isfinite(rhs))) {
+        if (source_double) {
+            double rounded = (double)exact;
+            if (isinf(rounded))
+                exceptions |= FPU_EX_OVERFLOW | FPU_EX_INEXACT;
+            else if ((long double)rounded != exact) {
+                exceptions |= FPU_EX_INEXACT;
+                if (fabsl(exact) < DBL_MIN)
+                    exceptions |= FPU_EX_UNDERFLOW;
+            }
+        } else {
+            float rounded = (float)exact;
+            if (isinf(rounded))
+                exceptions |= FPU_EX_OVERFLOW | FPU_EX_INEXACT;
+            else if ((long double)rounded != exact) {
+                exceptions |= FPU_EX_INEXACT;
+                if (fabsl(exact) < FLT_MIN)
+                    exceptions |= FPU_EX_UNDERFLOW;
+            }
+        }
     }
-    return false;
+
+    if (fpu_raise(c, exceptions))
+        return true;
+    if (source_double)
+        fpr_write_double(c, fd, (double)exact);
+    else
+        fpr_write_float(c, fd, (float)exact);
+    return true;
 }
 
 static void exception(N64Cpu *c, unsigned code, uint64_t bad, bool in_delay_slot, uint64_t branch_pc)
@@ -478,6 +584,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
             else if (likely) c->pc+=4u;
         } else if (rs==16u || rs==17u || rs==20u || rs==21u) {
             if (!execute_cop1_arithmetic(c, ins)) take_exception=true;
+            else if (c->fpu_exception_pending) { take_exception=true; exc=15u; }
         } else take_exception=true;
         break;
     case 0x10:

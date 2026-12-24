@@ -456,6 +456,42 @@ static void test_vr4300_cop1_fr0_pairing(void)
 
 
 
+
+static void test_vr4300_fpu_divide_by_zero_exception(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    uint32_t div_s_f3_f1_f2 =
+        (0x11u << 26) | (16u << 21) | (2u << 16) |
+        (1u << 11) | (3u << 6) | 0x03u;
+    assert(n64_bus_write32(&machine, 0x100u, div_s_f3_f1_f2));
+
+    N64Cpu cpu;
+    n64_cpu_reset(&cpu);
+    cpu.pc = 0xffffffff80000100ull;
+    cpu.next_pc = cpu.pc + 4u;
+    cpu.fpr[1] = 0x3f800000u; /* 1.0f */
+    cpu.fpr[2] = 0u;          /* 0.0f */
+    cpu.fcr31 = 1u << 10;     /* Enable divide-by-zero trap. */
+
+    assert(!n64_cpu_step(&cpu, &machine));
+    assert(((cpu.cp0[13] >> 2) & 0x1fu) == 15u); /* ExcCode FPE */
+    assert(cpu.cp0[14] == 0xffffffff80000100ull);
+    assert(cpu.fcr31 & (1u << 15)); /* FCSR Cause: divide by zero */
+    assert(cpu.fpu_exception_pending);
+    assert(cpu.fpr[3] == 0u); /* Trapping operation did not commit its result. */
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_vr4300_cop1_arithmetic(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -987,6 +1023,7 @@ int main(void)
     test_vr4300_cop1_single_precision_arithmetic();
     test_vr4300_cop1_fr0_pairing();
     test_vr4300_cop1_arithmetic();
+    test_vr4300_fpu_divide_by_zero_exception();
     test_vr4300_tlb_translation();
     test_vr4300_unaligned_word_access();
     test_ri_registers();

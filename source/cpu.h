@@ -10,6 +10,7 @@ typedef struct {
     uint64_t gpr[32];
     uint64_t fpr[32];
     uint32_t fcr31;
+    bool fpu_exception_pending;
     uint64_t hi, lo;
     uint64_t pc, next_pc;
     uint64_t cp0[32];

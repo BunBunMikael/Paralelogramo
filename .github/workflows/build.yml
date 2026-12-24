@@ -32,6 +32,9 @@ jobs:
           cp builddir-switch/src/nouveau/vulkan/libvulkan.a ../nvk-sdk/lib/
           cp -R include/vulkan ../nvk-sdk/include/
           cp -R include/vk_video ../nvk-sdk/include/
+          docker cp mesa-switch-build:/opt/devkitpro/portlibs/switch/lib/libdl.a ../nvk-sdk/lib/
+          docker cp mesa-switch-build:/opt/devkitpro/portlibs/switch/lib/librt.a ../nvk-sdk/lib/
+          docker cp mesa-switch-build:/opt/devkitpro/portlibs/switch/lib/libutil.a ../nvk-sdk/lib/
       - name: Upload NVK SDK
         uses: actions/upload-artifact@v6
         with:
@@ -66,7 +69,7 @@ jobs:
       - name: Install NVK Vulkan archive and headers
         run: |
           mkdir -p /opt/devkitpro/portlibs/switch/lib /opt/devkitpro/portlibs/switch/include
-          cp nvk-sdk/lib/libvulkan.a /opt/devkitpro/portlibs/switch/lib/
+          cp nvk-sdk/lib/*.a /opt/devkitpro/portlibs/switch/lib/
           cp -R nvk-sdk/include/vulkan /opt/devkitpro/portlibs/switch/include/
           cp -R nvk-sdk/include/vk_video /opt/devkitpro/portlibs/switch/include/
       - name: Checkout libnx

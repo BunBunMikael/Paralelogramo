@@ -68,7 +68,7 @@ The first test build is intended to boot and run a known homebrew/test ROM with 
 ## Remaining devices
 
 - **VI:** display timing, framebuffer selection, and presentation to the Switch display.
-- **AI:** audio DMA queue and sample-rate conversion into libnx audio output.
+- **AI:** AI DMA is queued at submission, PCM is converted from N64 big-endian stereo samples and resampled to the libnx audout rate, and AI completion interrupts are timed against the CPU clock. The path is source-integrated but not yet validated on Switch.
 - **PI:** cartridge ROM DMA and later disk/transfer peripherals if required.
 - **SI/PIF:** controller polling, serial transfers, boot protocol, and CIC behavior.
 - **Save devices:** EEPROM 4K/16K, SRAM, and FlashRAM, selected per cartridge.
@@ -85,7 +85,7 @@ These should be modeled behind the machine bus instead of implemented as ad-hoc 
 
 ## Current implementation boundary
 
-The current code implements the libnx application shell, SD browser, ROM loading/byte-order normalization, aligned base 4 MiB RDRAM, cartridge ROM reads, initial MI/RCP register and DMA models, partial VR4300 execution, HLE boot, Joybus controller status/read, initial ParaLLEl-RSP execution, DPC command collection, and source-level ParaLLEl-RDP/NVK/VI scanout integration. The HLE path bypasses PIF ROM/IPL3 execution and is not cycle-accurate. Full CPU semantics, RSP/RDP conformance, audio playback, and complete peripheral behavior remain outstanding. Save devices and Expansion Pak are deferred for the first test build.
+The current code implements the libnx application shell, SD browser, ROM loading/byte-order normalization, aligned base 4 MiB RDRAM, cartridge ROM reads, initial MI/RCP register and DMA models, partial VR4300 execution, HLE boot, Joybus controller status/read, initial ParaLLEl-RSP execution, DPC command collection, and source-level ParaLLEl-RDP/NVK/VI scanout integration. The HLE path bypasses PIF ROM/IPL3 execution and is not cycle-accurate. Full CPU semantics, RSP/RDP conformance, audio output validation and complete peripheral behavior remain outstanding. Save devices and Expansion Pak are deferred for the first test build.
 
 
 ## RSP dependency pin

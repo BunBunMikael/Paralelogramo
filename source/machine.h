@@ -10,10 +10,22 @@
 #define N64_RDRAM_EXPANDED_SIZE (8u * 1024u * 1024u)
 #define N64_CART_ROM_BASE 0x10000000u
 
+typedef enum {
+    N64_MI_INTR_SP = 1u << 0,
+    N64_MI_INTR_SI = 1u << 1,
+    N64_MI_INTR_AI = 1u << 2,
+    N64_MI_INTR_VI = 1u << 3,
+    N64_MI_INTR_PI = 1u << 4,
+    N64_MI_INTR_DP = 1u << 5
+} N64MiInterrupt;
+
 typedef struct {
     uint8_t *rdram;
     size_t rdram_size;
     const RomImage *rom;
+    uint32_t mi_mode;
+    uint32_t mi_intr;
+    uint32_t mi_intr_mask;
 } N64Machine;
 
 bool n64_machine_init(N64Machine *machine, const RomImage *rom);
@@ -25,4 +37,7 @@ bool n64_bus_read64(const N64Machine *machine, uint32_t address, uint64_t *value
 bool n64_bus_write8(N64Machine *machine, uint32_t address, uint8_t value);
 bool n64_bus_write16(N64Machine *machine, uint32_t address, uint16_t value);
 bool n64_bus_write32(N64Machine *machine, uint32_t address, uint32_t value);
-bool n64_bus_write64(N64Machine *machine, uint32_t address, uint64_t value);\nvoid n64_machine_raise_interrupt(N64Machine *machine, N64MiInterrupt interrupt);\nvoid n64_machine_clear_interrupt(N64Machine *machine, N64MiInterrupt interrupt);\nbool n64_machine_cpu_interrupt_pending(const N64Machine *machine);
+bool n64_bus_write64(N64Machine *machine, uint32_t address, uint64_t value);
+void n64_machine_raise_interrupt(N64Machine *machine, N64MiInterrupt interrupt);
+void n64_machine_clear_interrupt(N64Machine *machine, N64MiInterrupt interrupt);
+bool n64_machine_cpu_interrupt_pending(const N64Machine *machine);

@@ -644,7 +644,6 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
             if (value & 0x80u) m->dpc_regs[6] = 0;
             if (value & 0x100u) m->dpc_regs[5] = 0;
             if (value & 0x200u) m->dpc_regs[4] = 0;
-            if (value & 0x1000u) n64_machine_clear_interrupt(m, N64_MI_INTR_DP);
             return true;
         default:
             return false;

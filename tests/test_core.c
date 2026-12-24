@@ -272,7 +272,7 @@ static void test_pif_controller_read(void)
     machine.controller[0].buttons = 0x8123u;
     machine.controller[0].stick_x = -12;
     machine.controller[0].stick_y = 34;
-    assert(n64_bus_write32(&machine, 0x500u, 0x01040000u));
+    assert(n64_bus_write32(&machine, 0x500u, 0x01040100u));
     assert(n64_bus_write32(&machine, 0x504u, 0u));
     assert(n64_bus_write32(&machine, 0x53cu, 0x00000001u));
     assert(n64_bus_write32(&machine, 0x04800000u, 0x500u));
@@ -287,7 +287,7 @@ static void test_pif_controller_read(void)
     assert(n64_bus_write32(&machine, 0x04800004u, 0x1fc007c0u));
     uint32_t word = 0;
     assert(n64_bus_read32(&machine, 0x600u, &word));
-    assert(word == 0x8100u * 0x10000u + 0x2300u); /* first two PIF response bytes */
+    assert(word == 0x8123f422u); /* first two PIF response bytes */
 
     n64_machine_destroy(&machine);
     rom_unload(&rom);

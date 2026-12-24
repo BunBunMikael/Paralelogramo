@@ -8,6 +8,7 @@
 #include "cpu.h"
 #include "machine.h"
 #include "rom.h"
+#include "rsp.h"
 #include "vulkan_probe.h"
 
 static N64VulkanProbe vulkan_probe;
@@ -190,6 +191,7 @@ int main(int argc, char *argv[])
 
         if (rom_loaded) {
             if (down & HidNpadButton_B) {
+                n64_rsp_reset();
                 n64_machine_destroy(&machine);
                 rom_unload(&rom);
                 rom_loaded = false;
@@ -228,7 +230,7 @@ int main(int argc, char *argv[])
                                        entry->name);
                 if (written < 0 || (size_t)written >= sizeof(path)) {
                     snprintf(message, sizeof(message), "ROM path is too long.");
-                } else if (!rom_load(&rom, path)) {
+                } else if ((n64_rsp_reset(), !rom_load(&rom, path))) {
                     snprintf(message, sizeof(message),
                              "Could not load this ROM. Check its header and file size.");
                 } else if (!n64_machine_init(&machine, &rom)) {
@@ -248,6 +250,7 @@ int main(int argc, char *argv[])
         }
     }
 
+    n64_rsp_reset();
     n64_machine_destroy(&machine);
     rom_unload(&rom);
     fsdevUnmountDevice("sdmc");

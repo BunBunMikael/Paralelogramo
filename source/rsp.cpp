@@ -279,6 +279,14 @@ static bool execute_one(N64Machine *machine)
 
 } // namespace
 
+extern "C" void n64_rsp_reset(void)
+{
+    memset(rsp_dmem, 0, sizeof(rsp_dmem));
+    memset(rsp_imem, 0, sizeof(rsp_imem));
+    memset(&rsp_state, 0, sizeof(rsp_state));
+    rsp_active = false;
+}
+
 extern "C" void n64_rsp_run_pending(N64Machine *machine, uint32_t instruction_budget)
 {
     if (!machine || !machine->rdram || !machine->rdram_size)
@@ -295,6 +303,8 @@ extern "C" void n64_rsp_run_pending(N64Machine *machine, uint32_t instruction_bu
 
     sync_from_machine(machine);
     bind_registers(machine);
+    if (machine->sp_regs[4] & SP_STATUS_HALT)
+        rsp_active = false;
     uint32_t executed = 0;
     while (rsp_active && executed < instruction_budget) {
         if (!execute_one(machine)) {

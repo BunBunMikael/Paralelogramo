@@ -230,19 +230,22 @@ int main(int argc, char *argv[])
                                        entry->name);
                 if (written < 0 || (size_t)written >= sizeof(path)) {
                     snprintf(message, sizeof(message), "ROM path is too long.");
-                } else if ((n64_rsp_reset(), !rom_load(&rom, path))) {
-                    snprintf(message, sizeof(message),
-                             "Could not load this ROM. Check its header and file size.");
-                } else if (!n64_machine_init(&machine, &rom)) {
-                    rom_unload(&rom);
-                    snprintf(message, sizeof(message), "Could not allocate N64 base RDRAM.");
-                } else if (!n64_cpu_boot_hle(&cpu, &machine)) {
-                    n64_machine_destroy(&machine);
-                    rom_unload(&rom);
-                    snprintf(message, sizeof(message), "Could not initialize the VR4300 HLE boot state.");
                 } else {
-                    cpu_started = true;
-                    rom_loaded = true;
+                    n64_rsp_reset();
+                    if (!rom_load(&rom, path)) {
+                        snprintf(message, sizeof(message),
+                                 "Could not load this ROM. Check its header and file size.");
+                    } else if (!n64_machine_init(&machine, &rom)) {
+                        rom_unload(&rom);
+                        snprintf(message, sizeof(message), "Could not allocate N64 base RDRAM.");
+                    } else if (!n64_cpu_boot_hle(&cpu, &machine)) {
+                        n64_machine_destroy(&machine);
+                        rom_unload(&rom);
+                        snprintf(message, sizeof(message), "Could not initialize the VR4300 HLE boot state.");
+                    } else {
+                        cpu_started = true;
+                        rom_loaded = true;
+                    }
                 }
             } else {
                 snprintf(message, sizeof(message), "Not an N64 ROM: %s", entry->name);

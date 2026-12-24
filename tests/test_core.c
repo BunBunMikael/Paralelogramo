@@ -335,6 +335,33 @@ static void test_vr4300_unaligned_word_access(void)
     unlink(path);
 }
 
+static void test_ri_registers(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    assert(n64_bus_write32(&machine,0x04700000u,0x12345678u)); /* RI_MODE */
+    assert(n64_bus_write32(&machine,0x04700008u,0x00000001u)); /* current load */
+    assert(n64_bus_write32(&machine,0x0470000cu,0x00000014u)); /* select */
+    uint32_t value=0;
+    assert(n64_bus_read32(&machine,0x04700000u,&value) && value==0x12345678u);
+    assert(n64_bus_read32(&machine,0x04700008u,&value) && value==0x16u);
+    assert(machine.ri_current_loaded && machine.ri_regs[3]==0x14u);
+    assert(n64_bus_write32(&machine,0x0470001cu,0u)); /* bank status */
+    assert(n64_bus_read32(&machine,0x0470001cu,&value) && value==0x00ffu);
+    assert(n64_bus_write32(&machine,0x04700018u,0xffffffffu)); /* clear error */
+    assert(n64_bus_read32(&machine,0x04700018u,&value) && value==0u);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_pif_controller_read(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -380,6 +407,7 @@ int main(void)
     test_vr4300_integer_execution();
     test_vr4300_tlb_translation();
     test_vr4300_unaligned_word_access();
+    test_ri_registers();
     test_pif_controller_read();
     puts("Paralelogramo core tests passed.");
     return 0;

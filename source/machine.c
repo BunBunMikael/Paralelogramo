@@ -10,6 +10,7 @@
 #define N64_VI_BASE      0x04400000u
 #define N64_AI_BASE      0x04500000u
 #define N64_PI_BASE      0x04600000u
+#define N64_RI_BASE      0x04700000u
 #define N64_SI_BASE      0x04800000u
 #define N64_PIF_BASE     0x1fc007c0u
 #define N64_MI_VERSION_ID 0x01010101u
@@ -241,6 +242,14 @@ static bool read_register(const N64Machine *m, uint32_t address, uint32_t *value
         *value = m->pi_regs[(address - N64_PI_BASE) >> 2];
         return true;
     }
+    if (in_range(address, N64_RI_BASE, 0x20u)) {
+        unsigned index=(address-N64_RI_BASE)>>2;
+        if(index==2) {
+            *value=(m->ri_regs[6]&1u)|2u|4u|
+                   (m->ri_regs[0]&8u)|((m->ri_regs[3]&0x10u));
+        } else *value=m->ri_regs[index];
+        return true;
+    }
     if (in_range(address, N64_SI_BASE, 0x1cu)) {
         *value = m->si_regs[(address - N64_SI_BASE) >> 2];
         return true;
@@ -387,6 +396,22 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
         return false;
     }
 
+    if (in_range(address, N64_RI_BASE, 0x20u)) {
+        unsigned index=(address-N64_RI_BASE)>>2;
+        switch(index) {
+        case 0: case 1: case 3: case 4: case 5:
+            m->ri_regs[index]=value; return true;
+        case 2:
+            m->ri_regs[2]=value;
+            m->ri_current_loaded=true;
+            return true;
+        case 6:
+            m->ri_regs[6]=0; return true; /* write clears RI_ERROR */
+        case 7:
+            m->ri_regs[7]=0x00ffu; return true; /* bank status */
+        default: return false;
+        }
+    }
     if (in_range(address, N64_SI_BASE, 0x1cu)) {
         unsigned index = (address - N64_SI_BASE) >> 2;
         if (index == 0) { m->si_regs[0] = value & 0x00fffff8u; return true; }
@@ -543,6 +568,7 @@ bool n64_bus_read8(const N64Machine *machine, uint32_t address, uint8_t *value)
         (p >= N64_VI_BASE && p < N64_VI_BASE + 0x38u) ||
         (p >= N64_AI_BASE && p < N64_AI_BASE + 0x18u) ||
         (p >= N64_PI_BASE && p < N64_PI_BASE + 0x34u) ||
+        (p >= N64_RI_BASE && p < N64_RI_BASE + 0x20u) ||
         (p >= N64_SI_BASE && p < N64_SI_BASE + 0x1cu)) {
         uint32_t word;
         if (!n64_bus_read32(machine, p & ~3u, &word)) return false;

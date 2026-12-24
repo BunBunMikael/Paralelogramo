@@ -1,6 +1,7 @@
 #include "rsp.h"
 
 #include <stdint.h>
+#include <cstdio>
 #include <string.h>
 
 #include "state.hpp"
@@ -167,14 +168,14 @@ static bool execute_one(N64Machine *machine)
             case 0x2b: result = a < b; write_rd = true; break;
             case 0x0a: if (b == 0) { result = a; write_rd = true; } break;
             case 0x0b: if (b != 0) { result = a; write_rd = true; } break;
-            case 0x10: result = rsp_hi; write_rd = true; break; /* MFHI */
+            case 0x10: result = rsp_hi; write_rd = true; std::fprintf(stderr, "MFHI rd=%u hi=%08x\\n", rd, rsp_hi); break; /* MFHI */
             case 0x11: rsp_hi = a; break;                       /* MTHI */
             case 0x12: result = rsp_lo; write_rd = true; break; /* MFLO */
             case 0x13: rsp_lo = a; break;                       /* MTLO */
             case 0x18: { /* MULT */
                 int64_t product = (int64_t)(int32_t)a * (int64_t)(int32_t)b;
                 rsp_lo = (uint32_t)product;
-                rsp_hi = (uint32_t)((uint64_t)product >> 32);
+                rsp_hi = (uint32_t)((uint64_t)product >> 32); std::fprintf(stderr, "MULT a=%08x b=%08x product=%016llx hi=%08x lo=%08x\\n", a, b, (unsigned long long)product, rsp_hi, rsp_lo);
                 break;
             }
             case 0x19: { /* MULTU */

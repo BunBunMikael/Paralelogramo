@@ -202,9 +202,11 @@ static void test_vi_and_ai_timing(void)
     uint32_t status = 0;
     assert(n64_bus_read32(&machine, 0x0450000cu, &status) && (status & 1u));
     n64_machine_advance_cycles(&machine, 61u);
+    assert(machine.ai_regs[1] == 4u); /* One stereo sample remains. */
     assert(!(machine.mi_intr & N64_MI_INTR_AI));
     n64_machine_advance_cycles(&machine, 1u);
     assert(machine.mi_intr & N64_MI_INTR_AI);
+    assert(machine.ai_regs[1] == 0u);
     assert(n64_bus_read32(&machine, 0x0450000cu, &status) && status == 0u);
 
 

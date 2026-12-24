@@ -19,10 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout repository and pinned submodules
+      - name: Checkout repository
         uses: actions/checkout@v6
-        with:
-          submodules: recursive
+      - name: Initialize the portable RSP dependency only
+        run: git submodule update --init third_party/parallel-rsp
       - name: Run portable regression suite
         run: make -C tests test
 
@@ -76,8 +76,11 @@ jobs:
         run: git config --global --add safe.directory '*'
       - name: Checkout Paralelogramo
         uses: actions/checkout@v6
-        with:
-          submodules: recursive
+      - name: Initialize only the emulator's required submodules
+        run: |
+          git submodule update --init third_party/parallel-rdp third_party/parallel-rsp
+          git -C third_party/parallel-rdp submodule update --init Granite
+          git -C third_party/parallel-rdp/Granite submodule update --init third_party/volk
       - name: Download NVK SDK
         uses: actions/download-artifact@v6
         with:

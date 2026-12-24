@@ -35,7 +35,9 @@ export TOPDIR := $(CURDIR)
 export VPATH := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) $(foreach dir,$(DATA),$(CURDIR)/$(dir)) $(CURDIR)/third_party/parallel-rsp/rsp $(CURDIR)/third_party/parallel-rsp/arch/simd/rsp $(CURDIR)/third_party/parallel-rdp/parallel-rdp $(CURDIR)/third_party/parallel-rdp/Granite/vulkan $(CURDIR)/third_party/parallel-rdp/Granite/vulkan/texture $(CURDIR)/third_party/parallel-rdp/Granite/util $(CURDIR)/third_party/parallel-rdp/Granite/third_party/volk
 export DEPSDIR := $(CURDIR)/$(BUILD)
 
-CFILES   := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
+CFILES   := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c))) volk.c
+# Compile Volk with the same symbol-renaming header used by the Granite C++ sources.
+volk.o: CFLAGS += -include $(TOPDIR)/source/volk_rename.h
 CPPFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp))) vfunctions.cpp rsp_core.cpp ls.cpp cp0.cpp cp2.cpp reciprocal.cpp command_ring.cpp rdp_device.cpp rdp_dump_write.cpp rdp_renderer.cpp video_interface.cpp buffer.cpp buffer_pool.cpp command_buffer.cpp command_pool.cpp context.cpp cookie.cpp descriptor_set.cpp device.cpp event_manager.cpp fence.cpp fence_manager.cpp image.cpp indirect_layout.cpp memory_allocator.cpp pipeline_event.cpp query_pool.cpp render_pass.cpp sampler.cpp semaphore.cpp semaphore_manager.cpp shader.cpp texture_format.cpp arena_allocator.cpp logging.cpp thread_id.cpp aligned_alloc.cpp timer.cpp timeline_trace_file.cpp environment.cpp thread_name.cpp string_helpers.cpp
 SFILES   := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 BINFILES := $(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))

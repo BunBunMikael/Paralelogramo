@@ -692,6 +692,8 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
                     break;
                 }
             }
+        } else if (rs == 16u && fn == 0x20u) {
+            /* WAIT is treated as a scheduling hint; the next CPU step continues. */
         } else {
             take_exception = true;
         }

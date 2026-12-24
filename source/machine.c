@@ -94,7 +94,8 @@ void n64_machine_rdp_flush(N64Machine *m)
         return;
 
     uint32_t length = (end - current) / 8u;
-    if (m->rdp_queue_size + length >= N64_RDP_QUEUE_CAPACITY)
+    if (m->rdp_queue_size > N64_RDP_QUEUE_CAPACITY ||
+        length > N64_RDP_QUEUE_CAPACITY - m->rdp_queue_size)
         return;
 
     m->dpc_regs[5] = 1u; /* buffer busy */

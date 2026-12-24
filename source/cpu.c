@@ -320,6 +320,63 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
     return true;
 }
 
+
+static void write_cp0_register(N64Cpu *c, unsigned rd, uint64_t value, bool wide)
+{
+    uint64_t word = sx32((uint32_t)value);
+    switch (rd) {
+    case CP0_INDEX:
+        c->cp0[rd] = value & 0x8000003fu;
+        break;
+    case CP0_RANDOM:
+    case CP0_BADVADDR:
+    case CP0_PRID:
+    case CP0_LLADDR:
+        break;
+    case CP0_ENTRYLO0:
+    case CP0_ENTRYLO1:
+        c->cp0[rd] = value & 0x03ffffffu;
+        break;
+    case CP0_CONTEXT:
+        c->cp0[rd] = (c->cp0[rd] & 0x007ffff0ull) | ((uint32_t)value & 0xff800000u);
+        break;
+    case CP0_PAGEMASK:
+        c->cp0[rd] = (uint32_t)value & 0x01ffe000u;
+        break;
+    case CP0_WIRED:
+        c->cp0[rd] = value & 31u;
+        c->cp0[CP0_RANDOM] = 31u;
+        break;
+    case CP0_COUNT:
+        c->cp0[rd] = (uint32_t)value;
+        c->count_cycle_remainder = 0;
+        break;
+    case CP0_ENTRYHI:
+        c->cp0[rd] = value & 0xffffe0ffu;
+        break;
+    case CP0_COMPARE:
+        c->cp0[rd] = (uint32_t)value;
+        c->cp0[CP0_CAUSE] &= ~(1ull << 15);
+        break;
+    case CP0_STATUS:
+        c->cp0[rd] = (uint32_t)value;
+        break;
+    case CP0_CAUSE:
+        c->cp0[rd] = (c->cp0[rd] & ~0x300ull) | (value & 0x300ull);
+        break;
+    case CP0_EPC:
+    case CP0_ERROREPC:
+    case CP0_XCONTEXT:
+    case CP0_WATCHLO:
+    case CP0_WATCHHI:
+        c->cp0[rd] = wide ? value : word;
+        break;
+    default:
+        c->cp0[rd] = wide ? value : word;
+        break;
+    }
+}
+
 static void exception(N64Cpu *c, unsigned code, uint64_t bad, bool in_delay_slot, uint64_t branch_pc)
 {
     if (code >= 1u && code <= 5u) {
@@ -588,13 +645,56 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         } else take_exception=true;
         break;
     case 0x10:
-        if(rs==0){result=c->cp0[rd];write_rt=true;}
-        else if(rs==4){c->cp0[rd]=b;if(rd==CP0_WIRED)c->cp0[CP0_RANDOM]=31u;if(rd==CP0_COMPARE)c->cp0[CP0_CAUSE]&=~(1ull<<15);}
-        else if(rs==16&&fn==0x18){if(c->cp0[CP0_STATUS]&(1ull<<2)){c->pc=c->cp0[CP0_ERROREPC];c->cp0[CP0_STATUS]&=~(1ull<<2);}else{c->pc=c->cp0[CP0_EPC];c->cp0[CP0_STATUS]&=~2ull;}c->next_pc=c->pc+4u;c->delay_slot=false;c->branch_pc=0;}
-        else if(rs==16&&fn==0x01){unsigned i=(unsigned)c->cp0[CP0_INDEX]&31u;c->cp0[CP0_PAGEMASK]=c->tlb[i].page_mask;c->cp0[CP0_ENTRYHI]=c->tlb[i].entry_hi;c->cp0[2]=c->tlb[i].entry_lo0;c->cp0[3]=c->tlb[i].entry_lo1;}
-        else if(rs==16&&(fn==0x02||fn==0x06)){unsigned i=fn==0x02?(unsigned)c->cp0[CP0_INDEX]&31u:(unsigned)c->cp0[CP0_RANDOM]&31u;c->tlb[i].page_mask=(uint32_t)c->cp0[CP0_PAGEMASK]&0x01ffe000u;c->tlb[i].entry_hi=(uint32_t)c->cp0[CP0_ENTRYHI];c->tlb[i].entry_lo0=(uint32_t)c->cp0[2]&0x03ffffffu;c->tlb[i].entry_lo1=(uint32_t)c->cp0[3]&0x03ffffffu;}
-        else if(rs==16&&fn==0x08){c->cp0[CP0_INDEX]=0x80000000u;for(unsigned i=0;i<32;i++){N64TlbEntry *e=&c->tlb[i];uint32_t mask=(e->page_mask&0x01ffe000u)|0x1fffu;if(((uint32_t)c->cp0[CP0_ENTRYHI]&~mask)==(e->entry_hi&~mask)&&(((e->entry_lo0&1u)&&(e->entry_lo1&1u))||(uint8_t)e->entry_hi==(uint8_t)c->cp0[CP0_ENTRYHI])){c->cp0[CP0_INDEX]=i;break;}}}
-        else take_exception=true;
+        if (rs == 0u) {
+            result = sx32((uint32_t)c->cp0[rd]);
+            write_rt = true;
+        } else if (rs == 1u) {
+            result = c->cp0[rd];
+            write_rt = true;
+        } else if (rs == 4u) {
+            write_cp0_register(c, rd, b, false);
+        } else if (rs == 5u) {
+            write_cp0_register(c, rd, b, true);
+        } else if (rs == 16u && fn == 0x18u) {
+            if (c->cp0[CP0_STATUS] & (1ull << 2)) {
+                c->pc = c->cp0[CP0_ERROREPC];
+                c->cp0[CP0_STATUS] &= ~(1ull << 2);
+            } else {
+                c->pc = c->cp0[CP0_EPC];
+                c->cp0[CP0_STATUS] &= ~2ull;
+            }
+            c->next_pc = c->pc + 4u;
+            c->delay_slot = false;
+            c->branch_pc = 0;
+        } else if (rs == 16u && fn == 0x01u) {
+            unsigned i = (unsigned)c->cp0[CP0_INDEX] & 31u;
+            c->cp0[CP0_PAGEMASK] = c->tlb[i].page_mask;
+            c->cp0[CP0_ENTRYHI] = c->tlb[i].entry_hi;
+            c->cp0[2] = c->tlb[i].entry_lo0;
+            c->cp0[3] = c->tlb[i].entry_lo1;
+        } else if (rs == 16u && (fn == 0x02u || fn == 0x06u)) {
+            unsigned i = fn == 0x02u ? (unsigned)c->cp0[CP0_INDEX] & 31u
+                                     : (unsigned)c->cp0[CP0_RANDOM] & 31u;
+            c->tlb[i].page_mask = (uint32_t)c->cp0[CP0_PAGEMASK] & 0x01ffe000u;
+            c->tlb[i].entry_hi = (uint32_t)c->cp0[CP0_ENTRYHI];
+            c->tlb[i].entry_lo0 = (uint32_t)c->cp0[2] & 0x03ffffffu;
+            c->tlb[i].entry_lo1 = (uint32_t)c->cp0[3] & 0x03ffffffu;
+        } else if (rs == 16u && fn == 0x08u) {
+            c->cp0[CP0_INDEX] = 0x80000000u;
+            for (unsigned i = 0; i < 32u; i++) {
+                N64TlbEntry *entry = &c->tlb[i];
+                uint32_t mask = (entry->page_mask & 0x01ffe000u) | 0x1fffu;
+                if (((uint32_t)c->cp0[CP0_ENTRYHI] & ~mask) ==
+                    (entry->entry_hi & ~mask) &&
+                    (((entry->entry_lo0 & 1u) && (entry->entry_lo1 & 1u)) ||
+                     (uint8_t)entry->entry_hi == (uint8_t)c->cp0[CP0_ENTRYHI])) {
+                    c->cp0[CP0_INDEX] = i;
+                    break;
+                }
+            }
+        } else {
+            take_exception = true;
+        }
         break;
     case 0x14: if (a==b) { c->next_pc=branch_target(c->pc,simm); c->delay_slot=true; c->branch_pc=old_pc; } else c->pc+=4; break;
     case 0x15: if (a!=b) { c->next_pc=branch_target(c->pc,simm); c->delay_slot=true; c->branch_pc=old_pc; } else c->pc+=4; break;

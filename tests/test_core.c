@@ -675,6 +675,39 @@ static void test_vr4300_cop1_arithmetic(void)
     unlink(path);
 }
 
+static void test_vr4300_64bit_trap_instructions(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    assert(n64_bus_write32(&machine, 0x100u, (8u << 21) | (9u << 16) | 0x30u)); /* TGE */
+    assert(n64_bus_write32(&machine, 0x104u, enc_i(0x01, 8, 8, 1))); /* TGEI */
+    N64Cpu cpu;
+    n64_cpu_reset(&cpu);
+    cpu.pc = 0xffffffff80000100ull;
+    cpu.next_pc = cpu.pc + 4u;
+    cpu.gpr[8] = 0x0000000080000000ull;
+    cpu.gpr[9] = 1u;
+    assert(!n64_cpu_step(&cpu, &machine));
+    assert(((cpu.cp0[13] >> 2) & 0x1fu) == 13u);
+
+    n64_cpu_reset(&cpu);
+    cpu.pc = 0xffffffff80000104ull;
+    cpu.next_pc = cpu.pc + 4u;
+    cpu.gpr[8] = 1u;
+    assert(!n64_cpu_step(&cpu, &machine));
+    assert(((cpu.cp0[13] >> 2) & 0x1fu) == 13u);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_vr4300_unaligned_64bit_memory_ops(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -1214,6 +1247,7 @@ int main(void)
     test_vr4300_64bit_branch_comparisons();
     test_vr4300_count_compare_divider();
     test_vr4300_unaligned_64bit_memory_ops();
+    test_vr4300_64bit_trap_instructions();
     test_vr4300_delay_slot_exception();
     test_vr4300_64bit_arithmetic_and_lld_scd();
     test_vr4300_ll_sc_exact_address_reservation();

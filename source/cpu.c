@@ -595,10 +595,10 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         case 0x2d: result=a+b; write_rd=true; break;
         case 0x2e: { int64_t z; if (__builtin_sub_overflow((int64_t)a,(int64_t)b,&z)) {take_exception=true;exc=12;} else {result=(uint64_t)z;write_rd=true;} break; }
         case 0x2f: result=a-b; write_rd=true; break;
-        case 0x30: if ((int32_t)a >= (int32_t)b) {take_exception=true;exc=13;} break;
-        case 0x31: if ((uint32_t)a >= (uint32_t)b) {take_exception=true;exc=13;} break;
-        case 0x32: if ((int32_t)a < (int32_t)b) {take_exception=true;exc=13;} break;
-        case 0x33: if ((uint32_t)a < (uint32_t)b) {take_exception=true;exc=13;} break;
+        case 0x30: if ((int64_t)a >= (int64_t)b) {take_exception=true;exc=13;} break;
+        case 0x31: if (a >= b) {take_exception=true;exc=13;} break;
+        case 0x32: if ((int64_t)a < (int64_t)b) {take_exception=true;exc=13;} break;
+        case 0x33: if (a < b) {take_exception=true;exc=13;} break;
         case 0x34: if (a == b) {take_exception=true;exc=13;} break;
         case 0x36: if (a != b) {take_exception=true;exc=13;} break;
         case 0x38: result=b<<sa; write_rd=true; break;
@@ -614,6 +614,21 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         }
         break;
     case 0x01: {
+        if (rt == 8u || rt == 9u || rt == 10u || rt == 11u ||
+            rt == 12u || rt == 14u) {
+            bool trap = false;
+            switch (rt) {
+            case 8u:  trap = (int64_t)a >= simm; break;  /* TGEI */
+            case 9u:  trap = a >= (uint64_t)simm; break; /* TGEIU */
+            case 10u: trap = (int64_t)a < simm; break;   /* TLTI */
+            case 11u: trap = a < (uint64_t)simm; break;  /* TLTIU */
+            case 12u: trap = a == (uint64_t)simm; break; /* TEQI */
+            case 14u: trap = a != (uint64_t)simm; break; /* TNEI */
+            default: break;
+            }
+            if (trap) { take_exception = true; exc = 13; }
+            break;
+        }
         bool valid = rt == 0u || rt == 1u || rt == 2u || rt == 3u ||
                      rt == 16u || rt == 17u || rt == 18u || rt == 19u;
         if (!valid) { take_exception = true; break; }

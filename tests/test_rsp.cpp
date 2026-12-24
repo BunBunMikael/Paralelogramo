@@ -98,7 +98,10 @@ int main()
         n64_rsp_run_pending(&machine, 1u);
     uint32_t value = 0;
     assert(n64_bus_read32(&machine, 0x04000000u, &value) && value == 0xffffffebu);
-    assert(n64_bus_read32(&machine, 0x04000004u, &value) && value == 0xffffffffu);
+    assert(n64_bus_read32(&machine, 0x04000004u, &value));
+    fprintf(stderr, "RSP HI debug: value=%08x sp_mem[1]=%08x pc=%08x status=%08x\\n",
+            value, machine.sp_mem[1], machine.sp_pc, machine.sp_regs[4]);
+    assert(value == 0xffffffffu);
     assert(n64_bus_read32(&machine, 0x04000008u, &value) && value == 0xfffffffeu);
     assert(n64_bus_read32(&machine, 0x0400000cu, &value) && value == 0xffffffffu);
 

@@ -108,7 +108,7 @@ static void si_dma(N64Machine *m, bool dram_to_pif)
             memcpy(m->rdram + dram, m->pif_ram, N64_PIF_RAM_SIZE);
         n64_machine_raise_interrupt(m, N64_MI_INTR_SI);
     }
-    m->si_regs[4] = 0;
+    m->si_regs[6] = 0; /* SI_STATUS: DMA complete */
 }
 
 static bool read_register(const N64Machine *m, uint32_t address, uint32_t *value)
@@ -124,13 +124,9 @@ static bool read_register(const N64Machine *m, uint32_t address, uint32_t *value
 
     if (in_range(address, N64_SP_REG_BASE, 0x20u)) {
         unsigned index = (address - N64_SP_REG_BASE) >> 2;
-        if (index == 6) { *value = 0; return true; } /* DMA full */
-        if (index == 7) { *value = m->sp_regs[4] & 0x04u; return true; }
-        *value = m->sp_regs[index];
-        if (index == 7)
-            return true;
-        if (index == 7)
-            return true;
+        if (index == 5) { *value = 0; return true; } /* DMA queue is synchronous */
+        if (index == 6) { *value = (m->sp_regs[4] >> 2) & 1u; return true; }
+        *value = m->sp_regs[index]; /* semaphore */
         return true;
     }
     if (in_range(address, N64_DPC_BASE, 0x20u)) {

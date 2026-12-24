@@ -34,8 +34,8 @@ The selected target is ParaLLEl-RDP running through the pinned Mesa Switch NVK p
 - Mesa Switch/NVK source is pinned in the build workflow and built as a static loaderless Vulkan provider.
 - The application includes a Vulkan physical-device capability probe.
 - The actual Switch-reported NVK capabilities have not yet been collected.
-- Granite's Vulkan device layer and ParaLLEl-RDP are not yet linked into the emulator.
-- The current machine still lacks DPC registers, RDP DMA/XBUS command collection, VI registers/timing, and a scheduler. Those interfaces must exist before the renderer can be meaningfully connected.
+- Granite's Vulkan device layer and ParaLLEl-RDP `CommandProcessor` are included in the NRO source/link configuration, with a static Volk symbol-renaming shim for the NVK archive.
+- The machine now has DPC registers, RDRAM/XBUS command collection, partial-command retention, SyncFull timeline waits, VI register forwarding, and synchronous scanout presentation.
 - No Switch build or runtime test has been run for this dependency.
 
 

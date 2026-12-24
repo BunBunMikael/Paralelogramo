@@ -56,8 +56,8 @@ static void draw_rom_info(const RomImage *rom, const char *message)
     printf("Country:     0x%02X\n", rom->country_code);
     printf("Path:        %s\n", rom->path);
     printf("\nThe ROM is normalized to canonical big-endian order.\n");
-    printf("The machine currently provides base RDRAM and cartridge reads.\n");
-    printf("VR4300 execution and RCP devices are not integrated yet.\n");
+    printf("The machine provides base RDRAM, cartridge reads, and initial MI registers.\n");
+    printf("VR4300 execution and most RCP devices are not integrated yet.\n");
     if (message && message[0])
         printf("\n%s\n", message);
     printf("\nB: unload ROM and return to browser   +: exit\n");

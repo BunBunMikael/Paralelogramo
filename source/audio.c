@@ -183,6 +183,7 @@ void n64_audio_submit_dma(void *opaque, const uint8_t *rdram, size_t rdram_size,
         buffer->data_offset = 0;
         buffer->data_size = chunk * 4u;
         buffer->next = NULL;
+        armDCacheFlush(buffer->buffer, N64_AUDIO_BUFFER_SIZE);
         if (R_FAILED(audoutAppendAudioOutBuffer(buffer)))
             return;
         audio->in_use[slot] = true;

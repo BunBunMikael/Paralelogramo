@@ -11,7 +11,6 @@
 #define N64_CART_ROM_BASE 0x10000000u
 #define N64_SP_MEM_SIZE 0x2000u
 #define N64_PIF_RAM_SIZE 64u
-#define N64_AI_AUDIO_CAPACITY 8192u
 
 typedef enum {
     N64_MI_INTR_SP = 1u << 0,
@@ -47,9 +46,6 @@ typedef struct {
     uint32_t address;
     uint32_t length;
     uint64_t cycles_remaining;
-    uint32_t sample_offset;
-    uint32_t sample_phase;
-    uint32_t sample_period;
 } N64AiDma;
 
 typedef struct {
@@ -109,9 +105,6 @@ typedef struct {
     N64AiDma ai_dma[2];
     uint8_t ai_dma_head;
     uint8_t ai_dma_count;
-    int16_t ai_audio_samples[N64_AI_AUDIO_CAPACITY][2];
-    uint32_t ai_audio_head;
-    uint32_t ai_audio_count;
 } N64Machine;
 
 bool n64_machine_init(N64Machine *machine, const RomImage *rom);
@@ -128,7 +121,5 @@ void n64_machine_raise_interrupt(N64Machine *machine, N64MiInterrupt interrupt);
 void n64_machine_clear_interrupt(N64Machine *machine, N64MiInterrupt interrupt);
 bool n64_machine_cpu_interrupt_pending(const N64Machine *machine);
 void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles);
-bool n64_machine_audio_pop(N64Machine *machine, int16_t *left, int16_t *right);
-uint32_t n64_machine_audio_sample_rate(const N64Machine *machine);
 void n64_machine_rdp_flush(N64Machine *machine);
 void n64_machine_pif_challenge(N64Machine *machine);

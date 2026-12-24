@@ -114,9 +114,6 @@ typedef struct {
 extern "C" {
 #endif
 
-#ifdef __cplusplus
-}
-#endif
 bool n64_machine_init(N64Machine *machine, const RomImage *rom);
 void n64_machine_destroy(N64Machine *machine);
 bool n64_bus_read8(const N64Machine *machine, uint32_t address, uint8_t *value);
@@ -133,3 +130,7 @@ bool n64_machine_cpu_interrupt_pending(const N64Machine *machine);
 void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles);
 void n64_machine_rdp_flush(N64Machine *machine);
 void n64_machine_pif_challenge(N64Machine *machine);
+
+#ifdef __cplusplus
+}
+#endif

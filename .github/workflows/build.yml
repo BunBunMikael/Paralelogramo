@@ -27,6 +27,7 @@ jobs:
         run: make -C tests test
 
   build-nvk:
+    if: github.event_name == 'workflow_dispatch'
     name: Build pinned Mesa NVK for Horizon
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -59,6 +60,7 @@ jobs:
           retention-days: 7
 
   build-nro:
+    if: github.event_name == 'workflow_dispatch'
     name: Build Switch NRO
     needs: build-nvk
     runs-on: ubuntu-latest

@@ -562,7 +562,7 @@ static void test_vr4300_regimm_delay_slot_and_likely(void)
     cpu.pc = 0xffffffff80000100ull;
     cpu.next_pc = cpu.pc + 4u;
     cpu.gpr[1] = 0u;
-    uint32_t bltz_not_taken = (1u << 21) | 1u;
+    uint32_t bltz_not_taken = (0x01u << 26) | (1u << 21) | 1u;
     assert(n64_bus_write32(&machine, 0x100u, bltz_not_taken));
     assert(n64_bus_write32(&machine, 0x104u, 0x0000000cu));
     assert(n64_cpu_step(&cpu, &machine));
@@ -575,7 +575,7 @@ static void test_vr4300_regimm_delay_slot_and_likely(void)
     cpu.pc = 0xffffffff80000100ull;
     cpu.next_pc = cpu.pc + 4u;
     cpu.gpr[1] = 0u;
-    uint32_t bltzl_not_taken = (1u << 21) | (2u << 16) | 1u;
+    uint32_t bltzl_not_taken = (0x01u << 26) | (1u << 21) | (2u << 16) | 1u;
     uint32_t addiu_r2_9 = (0x09u << 26) | (2u << 16) | 9u;
     uint32_t addiu_r3_7 = (0x09u << 26) | (3u << 16) | 7u;
     assert(n64_bus_write32(&machine, 0x100u, bltzl_not_taken));

@@ -62,7 +62,7 @@ typedef struct {
     bool sp_task_pending;
 
     /* RSP local memories and memory-mapped register files. */
-    uint8_t sp_mem[N64_SP_MEM_SIZE];
+    uint32_t sp_mem[N64_SP_MEM_SIZE / sizeof(uint32_t)];
     uint32_t sp_regs[8];
     uint32_t dpc_regs[8];
     uint32_t vi_regs[14];

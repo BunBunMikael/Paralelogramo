@@ -8,45 +8,13 @@
 
 namespace {
 
-static uint32_t rsp_dmem[DMEM_WORDS];
-static uint32_t rsp_imem[IMEM_WORDS];
 static RSP::CPUState rsp_state;
 static bool rsp_active;
 
-static uint32_t load_be32(const uint8_t *p)
-{
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
-           ((uint32_t)p[2] << 8) | p[3];
-}
-
-static void store_be32(uint8_t *p, uint32_t value)
-{
-    p[0] = (uint8_t)(value >> 24);
-    p[1] = (uint8_t)(value >> 16);
-    p[2] = (uint8_t)(value >> 8);
-    p[3] = (uint8_t)value;
-}
-
-static void sync_from_machine(const N64Machine *machine)
-{
-    for (unsigned i = 0; i < DMEM_WORDS; i++) {
-        rsp_dmem[i] = load_be32(machine->sp_mem + i * 4u);
-        rsp_imem[i] = load_be32(machine->sp_mem + 0x1000u + i * 4u);
-    }
-}
-
-static void sync_to_machine(N64Machine *machine)
-{
-    for (unsigned i = 0; i < DMEM_WORDS; i++) {
-        store_be32(machine->sp_mem + i * 4u, rsp_dmem[i]);
-        store_be32(machine->sp_mem + 0x1000u + i * 4u, rsp_imem[i]);
-    }
-}
-
 static void bind_registers(N64Machine *machine)
 {
-    rsp_state.dmem = rsp_dmem;
-    rsp_state.imem = rsp_imem;
+    rsp_state.dmem = machine->sp_mem;
+    rsp_state.imem = machine->sp_mem + DMEM_WORDS;
     rsp_state.rdram = reinterpret_cast<uint32_t *>(machine->rdram);
     for (unsigned i = 0; i < 8; i++)
         rsp_state.cp0.cr[i] = &machine->sp_regs[i];
@@ -68,7 +36,7 @@ static bool rsp_dma(N64Machine *machine, bool dram_to_sp, uint32_t length_regist
     machine->sp_regs[4] |= 0x04u;
     for (uint32_t row = 0; row < count; row++) {
         uint32_t local = mem & 0x0fffu;
-        uint32_t *sp = (mem & 0x1000u) ? rsp_imem : rsp_dmem;
+        uint32_t *sp = machine->sp_mem + ((mem & 0x1000u) ? DMEM_WORDS : 0u);
         for (uint32_t i = 0; i < length; i++) {
             uint32_t dram_address = (dram + i) & (uint32_t)(machine->rdram_size - 1u);
             uint32_t sp_address = (local + i) & 0x0fffu;
@@ -276,8 +244,6 @@ static bool execute_one(N64Machine *machine)
 
 extern "C" void n64_rsp_reset(void)
 {
-    memset(rsp_dmem, 0, sizeof(rsp_dmem));
-    memset(rsp_imem, 0, sizeof(rsp_imem));
     memset(&rsp_state, 0, sizeof(rsp_state));
     rsp_active = false;
 }
@@ -296,7 +262,6 @@ extern "C" void n64_rsp_run_pending(N64Machine *machine, uint32_t instruction_bu
     if (!rsp_active)
         return;
 
-    sync_from_machine(machine);
     bind_registers(machine);
     if (machine->sp_regs[4] & SP_STATUS_HALT)
         rsp_active = false;
@@ -315,6 +280,5 @@ extern "C" void n64_rsp_run_pending(N64Machine *machine, uint32_t instruction_bu
         rsp_active = false;
     }
 
-    sync_to_machine(machine);
     machine->sp_pc = rsp_state.pc & 0x0ffcu;
 }

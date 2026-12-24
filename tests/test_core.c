@@ -604,6 +604,15 @@ static void test_sp_task_control_registers(void)
     assert(n64_machine_init(&machine, &rom));
 
     uint32_t value = 0;
+    assert(n64_bus_write32(&machine, 0x04000000u, 0x12345678u));
+    uint8_t byte = 0;
+    assert(n64_bus_read8(&machine, 0x04000000u, &byte) && byte == 0x12u);
+    assert(n64_bus_read8(&machine, 0x04000001u, &byte) && byte == 0x34u);
+    assert(n64_bus_read8(&machine, 0x04000002u, &byte) && byte == 0x56u);
+    assert(n64_bus_read8(&machine, 0x04000003u, &byte) && byte == 0x78u);
+    assert(n64_bus_write8(&machine, 0x04000001u, 0xabu));
+    assert(n64_bus_read32(&machine, 0x04000000u, &value) && value == 0x12ab5678u);
+
     assert(n64_bus_write32(&machine, 0x04080000u, 0x123u));
     assert(n64_bus_read32(&machine, 0x04080000u, &value));
     assert(value == 0x120u); /* SP_PC is word-aligned within 4 KiB IMEM. */

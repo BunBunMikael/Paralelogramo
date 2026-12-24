@@ -44,6 +44,19 @@ static void store_be32(uint8_t *p, uint32_t value)
     p[3] = (uint8_t)value;
 }
 
+static uint8_t sp_mem_read8(const N64Machine *m, uint32_t offset)
+{
+    const uint8_t *bytes = (const uint8_t *)m->sp_mem;
+    return bytes[offset ^ 3u];
+}
+
+static void sp_mem_write8(N64Machine *m, uint32_t offset, uint8_t value)
+{
+    uint8_t *bytes = (uint8_t *)m->sp_mem;
+    bytes[offset ^ 3u] = value;
+}
+
+
 static bool rdram_copy_from_cart(N64Machine *m, uint32_t dram, uint32_t cart,
                                  size_t length)
 {
@@ -87,9 +100,9 @@ static bool sp_dma(N64Machine *m, bool dram_to_sp, uint32_t length_reg)
             if (main >= m->rdram_size)
                 return false;
             if (dram_to_sp)
-                m->sp_mem[local] = m->rdram[main];
+                sp_mem_write8(m, (uint32_t)local, m->rdram[main]);
             else
-                m->rdram[main] = m->sp_mem[local];
+                m->rdram[main] = sp_mem_read8(m, (uint32_t)local);
         }
         mem = (mem + (uint32_t)length + 7u) & 0x1ff8u;
         dram += (uint32_t)length + (block + 1u < count ? (uint32_t)skip : 0u);
@@ -741,7 +754,9 @@ bool n64_bus_read32(const N64Machine *machine, uint32_t address, uint32_t *value
     if (read_register(machine, physical, value)) return true;
 
     if (in_range(physical, N64_SP_MEM_BASE, N64_SP_MEM_SIZE)) {
-        *value = load_be32(machine->sp_mem + (physical - N64_SP_MEM_BASE));
+                uint32_t offset = physical - N64_SP_MEM_BASE;
+        if ((offset & 3u) == 0u) *value = machine->sp_mem[offset >> 2];
+        else { uint8_t bytes[4]; for (unsigned i = 0; i < 4; i++) bytes[i] = sp_mem_read8(machine, offset + i); *value = load_be32(bytes); }
         return true;
     }
     if (in_range(physical, N64_PIF_BASE, N64_PIF_RAM_SIZE)) {
@@ -768,7 +783,7 @@ bool n64_bus_read8(const N64Machine *machine, uint32_t address, uint8_t *value)
     if (!machine || !value) return false;
     uint32_t p = physical_address(address);
     if (in_range(p, N64_SP_MEM_BASE, N64_SP_MEM_SIZE)) {
-        *value = machine->sp_mem[p - N64_SP_MEM_BASE];
+        *value = sp_mem_read8(machine, p - N64_SP_MEM_BASE);
         return true;
     }
     if (in_range(p, N64_PIF_BASE, N64_PIF_RAM_SIZE)) {
@@ -821,7 +836,9 @@ bool n64_bus_write32(N64Machine *machine, uint32_t address, uint32_t value)
     uint32_t p = physical_address(address);
     if (write_register(machine, p, value)) return true;
     if (in_range(p, N64_SP_MEM_BASE, N64_SP_MEM_SIZE)) {
-        store_be32(machine->sp_mem + (p - N64_SP_MEM_BASE), value);
+                uint32_t offset = p - N64_SP_MEM_BASE;
+        if ((offset & 3u) == 0u) machine->sp_mem[offset >> 2] = value;
+        else { uint8_t bytes[4]; store_be32(bytes, value); for (unsigned i = 0; i < 4; i++) sp_mem_write8(machine, offset + i, bytes[i]); }
         return true;
     }
     if (in_range(p, N64_PIF_BASE, N64_PIF_RAM_SIZE)) {
@@ -842,7 +859,7 @@ bool n64_bus_write8(N64Machine *machine, uint32_t address, uint8_t value)
     if (!machine) return false;
     uint32_t p = physical_address(address);
     if (in_range(p, N64_SP_MEM_BASE, N64_SP_MEM_SIZE)) {
-        machine->sp_mem[p - N64_SP_MEM_BASE] = value;
+        sp_mem_write8(machine, p - N64_SP_MEM_BASE, value);
         return true;
     }
     if (in_range(p, N64_PIF_BASE, N64_PIF_RAM_SIZE)) {

@@ -74,6 +74,9 @@ typedef struct {
     uint8_t rdram_enable_mask;
     uint8_t pif_ram[N64_PIF_RAM_SIZE];
     N64ControllerState controller[4];
+    uint8_t joy_address[5];
+    bool joy_skip[5];
+    bool joy_reset[5];
     N64CicModel cic_model;
     uint8_t cic_seed;
     uint32_t cic_bootcode_crc;

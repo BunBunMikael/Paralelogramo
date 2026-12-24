@@ -101,44 +101,81 @@ static bool sp_dma(N64Machine *m, bool dram_to_sp, uint32_t length_reg)
     return true;
 }
 
-static void pif_process_joybus(N64Machine *m)
+static void pif_parse_joybus(N64Machine *m)
 {
     if (!(m->pif_ram[63] & 0x01u))
         return;
 
+    memset(m->joy_address, 0, sizeof(m->joy_address));
+    for (unsigned i = 0; i < 5u; i++) {
+        m->joy_skip[i] = true;
+        m->joy_reset[i] = false;
+    }
+
     unsigned offset = 0;
     unsigned channel = 0;
-    while (channel < 5 && offset < 63) {
+    while (channel < 5u && offset < 63u) {
         uint8_t send = m->pif_ram[offset++];
-        if (send == 0xfeu) /* End of command list. */
+        if (send == 0xfeu)
             break;
-        if (send == 0xffu) /* Padding byte. */
+        if (send == 0xffu)
             continue;
-        if (send == 0x00u) { /* Skip this channel. */
+        if (send == 0x00u) {
             channel++;
             continue;
         }
-        if (send == 0xfdu) { /* Reset channel numbering. */
-            channel = 0;
+        if (send == 0xfdu) {
+            m->joy_skip[channel] = false;
+            m->joy_reset[channel] = true;
+            channel++;
             continue;
         }
 
-        unsigned header = offset - 1u;
+        unsigned packet = offset - 1u;
         if (offset >= 63u)
             break;
         uint8_t recv = m->pif_ram[offset++];
         unsigned send_len = send & 0x3fu;
         unsigned recv_len = recv & 0x3fu;
-        unsigned input = offset;
-        unsigned output = input + send_len;
-        if (input + send_len > 63u || output + recv_len > 63u) {
-            m->pif_ram[header + 1u] = (uint8_t)(recv | 0x80u);
+        if (offset + send_len + recv_len > 63u)
             break;
+
+        m->joy_address[channel] = (uint8_t)packet;
+        m->joy_skip[channel] = false;
+        offset += send_len + recv_len;
+        channel++;
+    }
+    m->pif_ram[63] &= (uint8_t)~0x01u;
+}
+
+static void pif_run_joybus(N64Machine *m)
+{
+    for (int channel = 4; channel >= 0; channel--) {
+        if (m->joy_reset[channel] || m->joy_skip[channel])
+            continue;
+
+        unsigned offset = m->joy_address[channel];
+        uint8_t send = m->pif_ram[offset++];
+        if (send & 0x80u)
+            continue;
+        if (send & 0x40u)
+            continue;
+
+        unsigned recv_header = offset;
+        uint8_t recv = m->pif_ram[offset] & 0x3fu;
+        m->pif_ram[offset++] = recv;
+        unsigned send_len = send & 0x3fu;
+        unsigned recv_len = recv;
+        if (offset + send_len + recv_len > 63u) {
+            m->pif_ram[recv_header] = (uint8_t)(0x80u | recv);
+            continue;
         }
 
+        uint8_t command = send_len ? m->pif_ram[offset] : 0xffu;
+        unsigned input = offset;
+        unsigned output = input + send_len;
         bool valid = false;
-        if (channel < 4u && send_len >= 1u) {
-            uint8_t command = m->pif_ram[input];
+        if (channel < 4 && send_len >= 1u) {
             const N64ControllerState *pad = &m->controller[channel];
             if (command == 0x00u && recv_len >= 3u) {
                 m->pif_ram[output + 0u] = 0x05u;
@@ -155,11 +192,8 @@ static void pif_process_joybus(N64Machine *m)
         }
 
         if (!valid)
-            m->pif_ram[header + 1u] = (uint8_t)(recv | 0x80u);
-        offset = output + recv_len;
-        channel++;
+            m->pif_ram[recv_header] = (uint8_t)(0x80u | recv);
     }
-    m->pif_ram[63] &= (uint8_t)~0x01u;
 }
 void n64_machine_pif_challenge(N64Machine *m)
 {
@@ -203,11 +237,13 @@ static void si_dma(N64Machine *m, bool dram_to_pif)
     uint32_t dram = m->si_regs[0] & 0x00fffff8u;
     if (dram <= m->rdram_size && 64u <= m->rdram_size - dram) {
         if (dram_to_pif) {
-            /* CPU submits a Joybus command buffer; PIF executes it on readback. */
             memcpy(m->pif_ram, m->rdram + dram, N64_PIF_RAM_SIZE);
+            pif_parse_joybus(m);
         } else {
-            pif_process_joybus(m);
-            n64_machine_pif_challenge(m);
+            if (m->pif_ram[63] & 0x02u)
+                n64_machine_pif_challenge(m);
+            else
+                pif_run_joybus(m);
             memcpy(m->rdram + dram, m->pif_ram, N64_PIF_RAM_SIZE);
         }
         n64_machine_raise_interrupt(m, N64_MI_INTR_SI);

@@ -453,10 +453,12 @@ static void test_pif_controller_read(void)
     assert(n64_bus_write32(&machine, 0x04800000u, 0x500u));
     assert(n64_bus_write32(&machine, 0x04800010u, 0x1fc007c0u));
 
-    /* SI write only submits the command; the response is produced on readback. */
+    /* SI write parses the command list but does not execute the controller request. */
+    assert(machine.joy_address[0] == 0u);
+    assert(!machine.joy_skip[0]);
+    assert(!machine.joy_reset[0]);
     assert(machine.pif_ram[3] == 0x00u);
-    assert(machine.pif_ram[4] == 0x00u);
-    assert(machine.pif_ram[63] & 0x01u);
+    assert(machine.pif_ram[63] == 0u);
 
     assert(n64_bus_write32(&machine, 0x04800000u, 0x600u));
     assert(n64_bus_write32(&machine, 0x04800004u, 0x1fc007c0u));
@@ -464,11 +466,10 @@ static void test_pif_controller_read(void)
     assert(machine.pif_ram[4] == 0x23u);
     assert((int8_t)machine.pif_ram[5] == -12);
     assert((int8_t)machine.pif_ram[6] == 34);
-    assert((machine.pif_ram[63] & 1u) == 0);
 
     uint32_t word = 0;
     assert(n64_bus_read32(&machine, 0x600u, &word));
-    assert(word == 0x8123f422u); /* buttons + signed stick bytes */
+    assert(word == 0x8123f422u);
 
     n64_machine_destroy(&machine);
     rom_unload(&rom);

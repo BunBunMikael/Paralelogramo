@@ -188,7 +188,7 @@ bool n64_bus_write32(N64Machine *machine, uint32_t address, uint32_t value)
                 uint32_t set_command = 1u << (bit * 2u + 1u);
                 if (value & clear_command)
                     machine->mi_intr_mask &= ~(1u << bit);
-                if (value & set_command)
+                else if (value & set_command)
                     machine->mi_intr_mask |= 1u << bit;
             }
             return true;

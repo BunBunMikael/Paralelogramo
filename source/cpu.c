@@ -1,6 +1,7 @@
 #include "cpu.h"
 
 #include <limits.h>
+#include <math.h>
 #include <string.h>
 
 #define OP(i) ((i) >> 26)
@@ -55,6 +56,126 @@ static uint64_t fpr_read64(const N64Cpu *c, unsigned index)
 static void fpr_write64(N64Cpu *c, unsigned index, uint64_t value)
 {
     c->fpr[fpu_fr(c) ? index : (index & ~1u)] = value;
+}
+
+static float fpr_read_float(const N64Cpu *c, unsigned index)
+{
+    uint32_t bits = fpr_read32(c, index);
+    float value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+static double fpr_read_double(const N64Cpu *c, unsigned index)
+{
+    uint64_t bits = fpr_read64(c, index);
+    double value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+static void fpr_write_float(N64Cpu *c, unsigned index, float value)
+{
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    fpr_write32(c, index, bits);
+}
+
+static void fpr_write_double(N64Cpu *c, unsigned index, double value)
+{
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    fpr_write64(c, index, bits);
+}
+
+static double fpu_round_mode(double value, unsigned mode)
+{
+    switch (mode & 3u) {
+    case 1: return trunc(value);
+    case 2: return ceil(value);
+    case 3: return floor(value);
+    default: return nearbyint(value);
+    }
+}
+
+static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
+{
+    unsigned fmt = RS(ins), ft = RT(ins), fs = RD(ins);
+    unsigned fd = SA(ins), fn = FN(ins);
+    bool source_double = fmt == 17u;
+    if (fmt != 16u && fmt != 17u && fmt != 20u && fmt != 21u)
+        return false;
+
+    double source;
+    if (fmt == 16u) source = (double)fpr_read_float(c, fs);
+    else if (fmt == 17u) source = fpr_read_double(c, fs);
+    else if (fmt == 20u) source = (double)(int32_t)fpr_read32(c, fs);
+    else source = (double)(int64_t)fpr_read64(c, fs);
+
+    if (fmt == 16u || fmt == 17u) {
+        double rhs = source_double ? fpr_read_double(c, ft) : (double)fpr_read_float(c, ft);
+        double value;
+        switch (fn) {
+        case 0x00: value = source + rhs; break;
+        case 0x01: value = source - rhs; break;
+        case 0x02: value = source * rhs; break;
+        case 0x03: value = source / rhs; break;
+        case 0x04: value = sqrt(source); break;
+        case 0x05: value = fabs(source); break;
+        case 0x06: value = source; break;
+        case 0x07: value = -source; break;
+        case 0x08: case 0x09: case 0x0a: case 0x0b:
+        case 0x0c: case 0x0d: case 0x0e: case 0x0f: {
+            unsigned mode = (fn == 0x08 || fn == 0x0c) ? 0u :
+                            (fn == 0x09 || fn == 0x0d) ? 1u :
+                            (fn == 0x0a || fn == 0x0e) ? 2u : 3u;
+            double rounded = fpu_round_mode(source, mode);
+            if (fn <= 0x0bu)
+                fpr_write64(c, fd, (uint64_t)(int64_t)rounded);
+            else
+                fpr_write32(c, fd, (uint32_t)(int32_t)rounded);
+            return true;
+        }
+        case 0x20: fpr_write_float(c, fd, (float)source); return true;
+        case 0x21: fpr_write_double(c, fd, source); return true;
+        case 0x24:
+            fpr_write32(c, fd, (uint32_t)(int32_t)fpu_round_mode(source, c->fcr31 & 3u));
+            return true;
+        case 0x25:
+            fpr_write64(c, fd, (uint64_t)(int64_t)fpu_round_mode(source, c->fcr31 & 3u));
+            return true;
+        default:
+            if (fn >= 0x30u && fn <= 0x3fu) {
+                bool unordered = isnan(source) || isnan(rhs);
+                bool equal = !unordered && source == rhs;
+                bool less = !unordered && source < rhs;
+                unsigned condition = (ins >> 8) & 7u;
+                unsigned cc_bit = condition == 0u ? 23u : 24u + condition;
+                bool test = ((fn & 1u) && unordered) ||
+                            ((fn & 2u) && equal) ||
+                            ((fn & 4u) && less);
+                if (test) c->fcr31 |= 1u << cc_bit;
+                else c->fcr31 &= ~(1u << cc_bit);
+                return true;
+            }
+            return false;
+        }
+        if (source_double) fpr_write_double(c, fd, value);
+        else fpr_write_float(c, fd, (float)value);
+        return true;
+    }
+
+    if (fn == 0x20u) { fpr_write_float(c, fd, (float)source); return true; }
+    if (fn == 0x21u) { fpr_write_double(c, fd, source); return true; }
+    if (fn == 0x24u) {
+        fpr_write32(c, fd, (uint32_t)(int32_t)fpu_round_mode(source, c->fcr31 & 3u));
+        return true;
+    }
+    if (fn == 0x25u) {
+        fpr_write64(c, fd, (uint64_t)(int64_t)fpu_round_mode(source, c->fcr31 & 3u));
+        return true;
+    }
+    return false;
 }
 
 static void exception(N64Cpu *c, unsigned code, uint64_t bad, bool in_delay_slot, uint64_t branch_pc)
@@ -319,6 +440,8 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
             bool likely=(rt&2u)!=0, truth=(rt&1u)!=0;
             if (condition==truth) { c->next_pc=c->pc+(simm<<2); c->delay_slot=true; c->branch_pc=old_pc; }
             else if (likely) c->pc+=4u;
+        } else if (rs==16u || rs==17u || rs==20u || rs==21u) {
+            if (!execute_cop1_arithmetic(c, ins)) take_exception=true;
         } else take_exception=true;
         break;
     case 0x10:

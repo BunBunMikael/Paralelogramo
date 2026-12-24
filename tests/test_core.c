@@ -1204,6 +1204,47 @@ static void test_sp_task_control_registers(void)
     unlink(path);
 }
 
+
+static void test_sp_dma_invalidates_ll_reservation(void)
+{
+    N64Machine machine;
+    assert(n64_machine_init(&machine, NULL));
+
+    /* Seed SP DMEM, then DMA it into RDRAM through the shared MMIO path. */
+    assert(n64_bus_write32(&machine, 0x04000000u, 0xaabbccddu));
+    assert(n64_bus_write32(&machine, 0x04000004u, 0x11223344u));
+    const uint32_t dram_address = 0x00012340u;
+    const size_t version_index = dram_address / N64_RDRAM_RESERVATION_GRANULE;
+    const uint32_t old_version = machine.rdram_write_versions[version_index];
+
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 0x00u, 0u));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 0x04u, dram_address));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 0x0cu, 7u));
+
+    uint32_t value = 0;
+    assert(n64_bus_read32(&machine, dram_address, &value) && value == 0xaabbccddu);
+    assert(n64_bus_read32(&machine, dram_address + 4u, &value) && value == 0x11223344u);
+    assert(machine.rdram_write_versions[version_index] != old_version);
+
+    /* An LL reservation made before the DMA must fail its subsequent SC. */
+    N64Cpu cpu;
+    n64_cpu_reset(&cpu);
+    cpu.llbit = true;
+    cpu.ll_address = dram_address;
+    cpu.ll_version = old_version;
+    cpu.gpr[8] = 0xffffffff80000000ull | dram_address;
+    cpu.gpr[9] = 0xdeadbeefu;
+    const uint32_t sc = (0x38u << 26) | (8u << 21) | (9u << 16);
+    assert(n64_bus_write32(&machine, 0x200u, sc));
+    cpu.pc = 0xffffffff80000200ull;
+    cpu.next_pc = cpu.pc + 4u;
+    n64_cpu_run(&cpu, &machine, 1u);
+    assert(cpu.gpr[9] == 0u);
+    assert(n64_bus_read32(&machine, dram_address, &value) && value == 0xaabbccddu);
+
+    n64_machine_destroy(&machine);
+}
+
 static void test_rdram_register_interface(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -1363,6 +1404,7 @@ int main(void)
     test_vr4300_unaligned_word_access();
     test_ri_registers();
     test_sp_task_control_registers();
+    test_sp_dma_invalidates_ll_reservation();
     test_rdp_sync_full_command();
     test_vi_line_counter_and_interrupt();
     test_ai_dma_duration_and_completion();

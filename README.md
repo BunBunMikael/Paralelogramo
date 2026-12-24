@@ -25,7 +25,7 @@ The frontend is deliberately minimal:
 
 Current controls: D-pad to move, A to open a directory or load a ROM, B to go to the parent directory (or unload a loaded ROM and return), X to refresh, and + to exit. The ROM information screen shows the detected title, size, country code, cartridge ID, and source byte order. It explicitly reports that CPU/RCP execution is not integrated.
 
-The browser uses libnx's SD filesystem mount and standard directory/stat APIs. It has a bounded in-memory listing to keep frontend memory use predictable. ROM loading currently accepts files up to 64 MiB and requires a valid N64 magic header and 4-byte-aligned image size. The machine layer currently allocates 4 MiB of RDRAM and provides big-endian bus access to RDRAM and cartridge ROM; MMIO devices, boot firmware, and CPU execution remain future work.
+The browser uses libnx's SD filesystem mount and standard directory/stat APIs. It has a bounded in-memory listing to keep frontend memory use predictable. ROM loading currently accepts files up to 64 MiB and requires a valid N64 magic header and 4-byte-aligned image size. The machine layer currently allocates 4 MiB of RDRAM and provides big-endian bus access to RDRAM and cartridge ROM; Most MMIO devices, boot firmware, and CPU execution remain future work. The initial MI block implements mode/version/interrupt/mask registers and the RCP interrupt-mask aggregation used to signal the CPU interrupt line once the CPU is connected.
 
 ## Emulator architecture
 

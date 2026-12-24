@@ -157,6 +157,7 @@ static void si_dma(N64Machine *m, bool dram_to_pif)
             memcpy(m->pif_ram, m->rdram + dram, N64_PIF_RAM_SIZE);
             pif_process_joybus(m);
         } else {
+            n64_machine_pif_challenge(m);
             memcpy(m->rdram + dram, m->pif_ram, N64_PIF_RAM_SIZE);
         }
         n64_machine_raise_interrupt(m, N64_MI_INTR_SI);
@@ -520,6 +521,33 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
     return false;
 }
 
+static uint32_t crc32_ipl3(const uint8_t *data, size_t size)
+{
+    uint32_t crc=0xffffffffu;
+    for(size_t i=0;i<size;i++) {
+        crc^=data[i];
+        for(unsigned bit=0;bit<8;bit++)
+            crc=(crc>>1)^((crc&1u)?0xedb88320u:0u);
+    }
+    return crc^0xffffffffu;
+}
+
+static void detect_cic(N64Machine *m,const RomImage *rom)
+{
+    m->cic_model=N64_CIC_UNKNOWN;
+    m->cic_seed=0x3fu;
+    if(!rom||!rom->data||rom->size<0x1000u) return;
+    m->cic_bootcode_crc=crc32_ipl3(rom->data+0x40u,0xfc0u);
+    switch(m->cic_bootcode_crc) {
+    case 0x6170a4a1u: m->cic_model=N64_CIC_6101; m->cic_seed=0x3f; break;
+    case 0x90bb6cb5u: m->cic_model=N64_CIC_6102; m->cic_seed=0x3f; break;
+    case 0x0b050ee0u: m->cic_model=N64_CIC_6103; m->cic_seed=0x78; break;
+    case 0x98bc2c86u: m->cic_model=N64_CIC_6105; m->cic_seed=0x91; break;
+    case 0xacc8580au: m->cic_model=N64_CIC_6106; m->cic_seed=0x85; break;
+    default: m->cic_model=N64_CIC_UNKNOWN; m->cic_seed=0x3f; break;
+    }
+}
+
 bool n64_machine_init(N64Machine *machine, const RomImage *rom)
 {
     if (!machine || !rom || !rom->data || !rom->size)
@@ -536,6 +564,9 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
         machine->rdram_regs[i][9]=0x00000500u;
     }
     machine->rom = rom;
+    detect_cic(machine,rom);
+    machine->pif_boot_state=N64_PIF_BOOT_RESET;
+    machine->pif_ram[63]=0;
     machine->mi_mode = 0x0080u;
     machine->vi_regs[6] = 524u; /* NTSC vertical sync: 525 lines */
     machine->pi_regs[5] = 0x0fu;

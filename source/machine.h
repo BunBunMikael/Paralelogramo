@@ -21,6 +21,21 @@ typedef enum {
     N64_MI_INTR_DP = 1u << 5
 } N64MiInterrupt;
 
+typedef enum {
+    N64_CIC_UNKNOWN = 0,
+    N64_CIC_6101 = 6101,
+    N64_CIC_6102 = 6102,
+    N64_CIC_6103 = 6103,
+    N64_CIC_6105 = 6105,
+    N64_CIC_6106 = 6106
+} N64CicModel;
+
+typedef enum {
+    N64_PIF_BOOT_RESET = 0,
+    N64_PIF_BOOT_HLE_READY = 1,
+    N64_PIF_BOOT_RUNNING = 2
+} N64PifBootState;
+
 typedef struct {
     uint16_t buttons;
     int8_t stick_x;
@@ -59,6 +74,12 @@ typedef struct {
     uint8_t rdram_enable_mask;
     uint8_t pif_ram[N64_PIF_RAM_SIZE];
     N64ControllerState controller[4];
+    N64CicModel cic_model;
+    uint8_t cic_seed;
+    uint32_t cic_bootcode_crc;
+    N64PifBootState pif_boot_state;
+    bool pif_rom_lockout;
+    bool pif_reset_enabled;
 
     /* Shared device timeline; the CPU core advances this after each block. */
     uint64_t cycles;
@@ -82,3 +103,4 @@ void n64_machine_raise_interrupt(N64Machine *machine, N64MiInterrupt interrupt);
 void n64_machine_clear_interrupt(N64Machine *machine, N64MiInterrupt interrupt);
 bool n64_machine_cpu_interrupt_pending(const N64Machine *machine);
 void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles);
+void n64_machine_pif_challenge(N64Machine *machine);

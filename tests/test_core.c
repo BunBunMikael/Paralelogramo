@@ -386,6 +386,54 @@ static void test_rdram_register_interface(void)
     unlink(path);
 }
 
+static void test_hle_boot_and_cic_detection(void)
+{
+    uint8_t bytes[0x3000]={0x80,0x37,0x12,0x40};
+    bytes[8]=0x80; bytes[9]=0x00; bytes[10]=0x04; bytes[11]=0x00;
+    bytes[0x1000]=0x24; bytes[0x1001]=0x08; bytes[0x1002]=0x00; bytes[0x1003]=0x01;
+    char path[64];
+    write_temp_rom(bytes,sizeof(bytes),path);
+    RomImage rom={0};
+    assert(rom_load(&rom,path));
+    N64Machine machine={0};
+    assert(n64_machine_init(&machine,&rom));
+    assert(machine.cic_model==N64_CIC_UNKNOWN);
+    assert(machine.cic_seed==0x3fu);
+    N64Cpu cpu;
+    assert(n64_cpu_boot_hle(&cpu,&machine));
+    assert(cpu.pc==0xffffffff80000400ull);
+    assert(cpu.gpr[4]==0 && cpu.gpr[5]==1);
+    assert(cpu.gpr[6]==0xffffffffa4001f0cull);
+    assert(cpu.gpr[29]==0xffffffffa4001ff0ull);
+    assert(machine.pif_boot_state==N64_PIF_BOOT_HLE_READY);
+    assert(machine.pif_rom_lockout && machine.pif_reset_enabled);
+    uint32_t word=0;
+    assert(n64_bus_read32(&machine,0x80000400u,&word) && word==0x24080001u);
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
+static void test_cic_6105_pif_challenge(void)
+{
+    uint8_t bytes[0x1000]={0x80,0x37,0x12,0x40};
+    char path[64];
+    write_temp_rom(bytes,sizeof(bytes),path);
+    RomImage rom={0};
+    assert(rom_load(&rom,path));
+    N64Machine machine={0};
+    assert(n64_machine_init(&machine,&rom));
+    machine.cic_model=N64_CIC_6105;
+    for(unsigned i=0;i<15;i++) machine.pif_ram[0x30u+i]=(uint8_t)(i*7u+3u);
+    machine.pif_ram[63]=0x02u;
+    n64_machine_pif_challenge(&machine);
+    assert((machine.pif_ram[63]&0x02u)==0);
+    assert(machine.pif_ram[0x30]!=0x03u);
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_pif_controller_read(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -433,6 +481,8 @@ int main(void)
     test_vr4300_unaligned_word_access();
     test_ri_registers();
     test_rdram_register_interface();
+    test_hle_boot_and_cic_detection();
+    test_cic_6105_pif_challenge();
     test_pif_controller_read();
     puts("Paralelogramo core tests passed.");
     return 0;

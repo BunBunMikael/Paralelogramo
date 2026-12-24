@@ -6,9 +6,9 @@ This repository is intended to become a standalone Switch application. It is **n
 
 ## Current status
 
-The project currently has a native Switch application shell and a minimal SD-card browser. The browser can navigate directories, sort entries alphabetically, identify `.z64`, `.n64`, and `.v64` ROM files, and report a selected ROM. Actual game execution is not implemented until the N64 machine core and renderer are integrated.
+The project currently has a native Switch application shell, a minimal SD-card browser, a ROM loader, and the first N64 machine-memory layer. The browser navigates directories, sorts entries alphabetically, and identifies `.z64`, `.n64`, and `.v64` ROMs. Selecting a ROM loads it, validates its header, normalizes its byte order to canonical big-endian, and initializes base RDRAM plus read-only cartridge ROM mapping. VR4300 execution and the RCP devices are not integrated yet.
 
-Every push, pull request, or manual workflow dispatch builds `paralelogramo.nro` in the `devkitpro/devkita64` container and uploads it as the `Paralelogramo-NRO` artifact. The build is still being validated; check the Actions run before treating an artifact as usable.
+The Switch NRO workflow is manual-only to avoid spending build time on every development commit. Run it from the Actions tab when a substantial milestone is ready; it builds `paralelogramo.nro` in the `devkitpro/devkita64` container and uploads the `Paralelogramo-NRO` artifact.
 
 ## Frontend
 
@@ -23,9 +23,9 @@ The frontend is deliberately minimal:
 - Return to the browser when the emulation core exits.
 - Add basic save/configuration handling through the emulator core.
 
-Current controls: D-pad to move, A to open a directory or select a ROM, B to go to the parent directory, X to refresh, and + to exit. ROM selection currently reports that the emulation core is not integrated.
+Current controls: D-pad to move, A to open a directory or load a ROM, B to go to the parent directory (or unload a loaded ROM and return), X to refresh, and + to exit. The ROM information screen shows the detected title, size, country code, cartridge ID, and source byte order. It explicitly reports that CPU/RCP execution is not integrated.
 
-The browser uses libnx's SD filesystem mount and standard directory/stat APIs. It has a bounded in-memory listing to keep frontend memory use predictable.
+The browser uses libnx's SD filesystem mount and standard directory/stat APIs. It has a bounded in-memory listing to keep frontend memory use predictable. ROM loading currently accepts files up to 64 MiB and requires a valid N64 magic header and 4-byte-aligned image size. The machine layer currently allocates 4 MiB of RDRAM and provides big-endian bus access to RDRAM and cartridge ROM; MMIO devices, boot firmware, and CPU execution remain future work.
 
 ## Emulator architecture
 

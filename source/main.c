@@ -289,6 +289,10 @@ int main(int argc, char *argv[])
                     } else if (!n64_machine_init(&machine, &rom)) {
                         rom_unload(&rom);
                         snprintf(message, sizeof(message), "Could not allocate N64 base RDRAM.");
+                    } else if (!n64_cpu_boot_hle(&cpu, &machine)) {
+                        n64_machine_destroy(&machine);
+                        rom_unload(&rom);
+                        snprintf(message, sizeof(message), "Could not initialize the VR4300 HLE boot state.");
                     } else {
                         machine.rdp_backend = n64_rdp_vulkan_create(machine.rdram, machine.rdram_size);
                         if (machine.rdp_backend) {
@@ -297,16 +301,8 @@ int main(int argc, char *argv[])
                         } else {
                             snprintf(message, sizeof(message), "NVK/ParaLLEl-RDP initialization failed; video output unavailable.");
                         }
-                        if (!n64_cpu_boot_hle(&cpu, &machine)) {
-                            n64_rdp_vulkan_destroy(machine.rdp_backend);
-                            machine.rdp_backend = NULL;
-                            n64_machine_destroy(&machine);
-                            rom_unload(&rom);
-                            snprintf(message, sizeof(message), "Could not initialize the VR4300 HLE boot state.");
-                        } else {
-                            cpu_started = true;
-                            rom_loaded = true;
-                        }
+                        cpu_started = true;
+                        rom_loaded = true;
                     }
                 }
             } else {

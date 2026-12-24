@@ -1,6 +1,6 @@
 # Implementation checkpoint: HLE boot foundation complete
 
-Checkpoint commit: `7f838f3c5e4aab410c357dfdc4725bd8d20cacf3` plus the follow-up source correction in the next commit.
+Checkpoint documentation commit: `46448cce280ff06059bede4bd04fe85a712fe979`. The boot implementation is in the preceding commits `047f4bb215bd1c6673c330d992def687037f1c33` and `4cbea7e4c8af73ad5040e091af34812acfa4ae8b`.
 
 ## Completed at this checkpoint
 

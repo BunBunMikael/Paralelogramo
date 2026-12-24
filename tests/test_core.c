@@ -260,6 +260,34 @@ static void test_vr4300_integer_execution(void)
 
 
 
+static void test_vr4300_64bit_arithmetic_and_lld_scd(void)
+{
+    uint8_t bytes[0x80] = {0x80,0x37,0x12,0x40};
+    char path[64]; write_temp_rom(bytes,sizeof(bytes),path);
+    RomImage rom={0}; assert(rom_load(&rom,path));
+    N64Machine machine={0}; assert(n64_machine_init(&machine,&rom));
+    assert(n64_bus_write64(&machine,0x300u,0x1122334455667788ull));
+    const uint32_t program[] = {
+        enc_i(0x0f,0,8,0x7fff),             /* t0 = 0x7fff0000 */
+        enc_i(0x0d,8,8,0xffff),             /* t0 = 0x7fffffff */
+        enc_i(0x09,0,9,1),                  /* t1 = 1 */
+        enc_r(8,9,10,0x2c),                 /* DADD t2,t0,t1 (no overflow) */
+        enc_r(8,9,11,0x2e),                 /* DSUB t3,t0,t1 */
+        enc_i(0x34,0,12,0x300),             /* LLD t4,0x300(zero) */
+        enc_i(0x3c,0,12,0x308)              /* SCD t4,0x308(zero) */
+    };
+    for(unsigned i=0;i<7;i++) assert(n64_bus_write32(&machine,0x100u+i*4u,program[i]));
+    N64Cpu cpu; n64_cpu_reset(&cpu); cpu.pc=0xffffffff80000100ull;cpu.next_pc=cpu.pc+4;
+    n64_cpu_run(&cpu,&machine,7);
+    assert(cpu.gpr[10]==0x80000000ull);
+    assert(cpu.gpr[11]==0x7ffffffeull);
+    assert(cpu.gpr[12]==1u);
+    uint64_t stored=0; assert(n64_bus_read64(&machine,0x308u,&stored));
+    assert(stored==0x1122334455667788ull);
+    n64_machine_destroy(&machine);rom_unload(&rom);unlink(path);
+}
+
+
 static void test_vr4300_cop1_register_transfers(void)
 {
     uint8_t bytes[0x80] = {0x80,0x37,0x12,0x40};
@@ -580,6 +608,7 @@ int main(void)
     test_vi_and_ai_timing();
     test_vr4300_integer_execution();
     test_vr4300_delay_slot_exception();
+    test_vr4300_64bit_arithmetic_and_lld_scd();
     test_vr4300_cop1_register_transfers();
     test_vr4300_cop1_fr0_pairing();
     test_vr4300_tlb_translation();

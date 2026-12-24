@@ -5,3 +5,8 @@
 This is deliberately an initial CPU execution layer, not a claim of VR4300 completeness. The interpreter now has a 32-entry paired-page TLB, ASID/global matching, valid/dirty checks, direct KSEG0/KSEG1 mapping, and the TLBR/TLBWI/TLBWR/TLBP CP0 operations. Remaining CPU work includes cache behavior, unaligned 64-bit and edge-case load/store semantics, complete unaligned load/store semantics, full CP0/interrupt timing, COP1 FPU, COP1 condition branches, and precise exception/delay-slot state. The reset vector still requires the PIF/boot-ROM or equivalent validated HLE boot path before a cartridge can start. The interpreter is not yet wired into the frontend's ROM-loaded loop.
 
 The implementation is a native C adaptation, not a wholesale import of ares's framework-dependent CPU classes. It must be validated against a MIPS/VR4300 instruction test suite before it is used as the basis for game boot.
+
+
+## Recent ISA corrections
+
+The interpreter now decodes the MIPS III 64-bit multiply/divide operations as SPECIAL functions (DMULT, DMULTU, DDIV, DDIVU), distinguishes trapping DADD/DSUB from non-trapping DADDU/DSUBU, and implements LLD reservation setup. The R4300 SPECIAL2 opcode space is treated as reserved rather than being populated with non-R4300 operations. These changes have regression cases in the host test suite; the suite has not yet been executed.

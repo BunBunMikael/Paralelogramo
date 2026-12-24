@@ -38,7 +38,7 @@ bool n64_vulkan_probe(N64VulkanProbe *p)
     VkPhysicalDevice *list = calloc(count, sizeof(*list));
     if (!list) { vkDestroyInstance(instance, NULL); return false; }
     if (vkEnumeratePhysicalDevices(instance, &count, list) != VK_SUCCESS) {
-        free(list); vkDestroyInstance(instance); return false;
+        free(list); vkDestroyInstance(instance, NULL); return false;
     }
 
     VkPhysicalDevice d = VK_NULL_HANDLE;

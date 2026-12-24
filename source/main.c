@@ -5,6 +5,7 @@
 #include <vulkan/vulkan.h>
 
 #include "browser.h"
+#include "cpu.h"
 #include "machine.h"
 #include "rom.h"
 #include "vulkan_probe.h"
@@ -69,7 +70,7 @@ static void draw_browser(const Browser *browser, const char *message)
     printf("\nD-Pad: move   A: open/load   B: parent   X: refresh   +: exit\n");
 }
 
-static void draw_rom_info(const RomImage *rom, const char *message)
+static void draw_rom_info(const RomImage *rom, const N64Cpu *cpu, const char *message)
 {
     consoleClear();
     printf("Paralelogramo - ROM loaded\n");
@@ -84,8 +85,8 @@ static void draw_rom_info(const RomImage *rom, const char *message)
     printf("Country:     0x%02X\n", rom->country_code);
     printf("Path:        %s\n", rom->path);
     printf("\nThe ROM is normalized to canonical big-endian order.\n");
-    printf("The machine provides base RDRAM, cartridge reads, and initial MI registers.\n");
-    printf("VR4300 execution and most RCP devices are not integrated yet.\n");
+    printf("VR4300 instructions: %" PRIu64 "\n", cpu->instructions);
+    printf("PC: 0x%016" PRIX64 "%s\n", cpu->pc, cpu->halted ? " (halted)" : "");
     draw_vulkan_status();
     if (message && message[0])
         printf("\n%s\n", message);
@@ -151,7 +152,9 @@ int main(int argc, char *argv[])
     Browser browser;
     RomImage rom = {0};
     N64Machine machine = {0};
+    N64Cpu cpu = {0};
     bool rom_loaded = false;
+    bool cpu_started = false;
     char message[192] = "";
 
     if (R_FAILED(mount_result)) {
@@ -167,7 +170,7 @@ int main(int argc, char *argv[])
 
     while (appletMainLoop()) {
         if (rom_loaded)
-            draw_rom_info(&rom, message);
+            draw_rom_info(&rom, &cpu, message);
         else
             draw_browser(&browser, message);
         consoleUpdate(NULL);
@@ -176,8 +179,11 @@ int main(int argc, char *argv[])
         padUpdate(&pad);
         u64 buttons = padGetButtons(&pad);
         u64 down = padGetButtonsDown(&pad);
-        if (rom_loaded)
+        if (rom_loaded) {
             update_controller(&machine, buttons, &pad);
+            if (cpu_started)
+                n64_cpu_run(&cpu, &machine, 1562500u);
+        }
 
         if (down & HidNpadButton_Plus)
             break;
@@ -187,6 +193,7 @@ int main(int argc, char *argv[])
                 n64_machine_destroy(&machine);
                 rom_unload(&rom);
                 rom_loaded = false;
+                cpu_started = false;
             }
             continue;
         }
@@ -227,7 +234,12 @@ int main(int argc, char *argv[])
                 } else if (!n64_machine_init(&machine, &rom)) {
                     rom_unload(&rom);
                     snprintf(message, sizeof(message), "Could not allocate N64 base RDRAM.");
+                } else if (!n64_cpu_boot_hle(&cpu, &machine)) {
+                    n64_machine_destroy(&machine);
+                    rom_unload(&rom);
+                    snprintf(message, sizeof(message), "Could not initialize the VR4300 HLE boot state.");
                 } else {
+                    cpu_started = true;
                     rom_loaded = true;
                 }
             } else {

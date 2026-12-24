@@ -49,13 +49,15 @@ static bool rsp_dma(N64Machine *machine, bool dram_to_sp, uint32_t length_regist
             }
         }
         mem = (mem & 0x1000u) | ((mem + length) & 0x0ff8u);
-        dram = (dram + length + (row + 1u < count ? skip : 0u)) & 0x00fffff8u;
+        dram = (dram + length + skip) & 0x00fffff8u;
     }
 
     machine->sp_regs[0] = mem;
     machine->sp_regs[1] = dram;
-    machine->sp_regs[2] = 0x0ff8u;
-    machine->sp_regs[3] = 0x0ff8u;
+    if (dram_to_sp)
+        machine->sp_regs[2] = 0x0ff8u;
+    else
+        machine->sp_regs[3] = 0x0ff8u;
     machine->sp_regs[4] &= ~0x04u;
     return true;
 }
@@ -192,14 +194,11 @@ static bool execute_one(N64Machine *machine)
             if (rs == 0u) {
                 (void)RSP_MFC0(&rsp_state, rt, rd);
             } else if (rs == 4u) {
-                int mode = RSP_MTC0(&rsp_state, rd, rt);
+                (void)RSP_MTC0(&rsp_state, rd, rt);
                 if (rd == RSP::CP0_REGISTER_DMA_READ_LENGTH)
                     (void)rsp_dma(machine, true, machine->sp_regs[2]);
                 else if (rd == RSP::CP0_REGISTER_DMA_WRITE_LENGTH)
                     (void)rsp_dma(machine, false, machine->sp_regs[3]);
-                if (mode == RSP::MODE_CHECK_FLAGS &&
-                    ((machine->sp_regs[4] & SP_STATUS_HALT) || (machine->mi_intr & N64_MI_INTR_SP)))
-                    machine->sp_regs[4] |= SP_STATUS_HALT;
             }
             break;
         case 0x12:

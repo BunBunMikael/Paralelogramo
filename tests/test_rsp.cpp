@@ -106,6 +106,37 @@ int main()
     assert(n64_bus_read32(&machine, 0x04000010u, &value) && value == 0xffffffffu);
 
     n64_rsp_reset();
+    memset(machine.sp_mem, 0, sizeof(machine.sp_mem));
+    machine.sp_mem[0] = 0x00010002u;
+    machine.sp_mem[1] = 0x00030004u;
+    machine.sp_mem[2] = 0x00050006u;
+    machine.sp_mem[3] = 0x00070008u;
+    machine.sp_mem[4] = 0x000a000bu;
+    machine.sp_mem[5] = 0x000c000du;
+    machine.sp_mem[6] = 0x000e000fu;
+    machine.sp_mem[7] = 0x00100011u;
+    machine.sp_regs[4] = 0;
+    machine.sp_task_pending = true;
+    machine.sp_pc = 0;
+    /* LQV v1,0(r0); LQV v2,16(r0); VADD v3,v1,v2; SQV v3,32(r0); BREAK. */
+    machine.sp_mem[imem + 0] = i_type(0x32, 0, 1, 4 << 11);
+    machine.sp_mem[imem + 1] = i_type(0x32, 0, 2, (4 << 11) | 1);
+    machine.sp_mem[imem + 2] = (0x12u << 26) | (0x10u << 21) | (2u << 16) |
+                               (1u << 11) | (3u << 6) | 0x10u;
+    machine.sp_mem[imem + 3] = i_type(0x3a, 0, 3, (4 << 11) | 2);
+    machine.sp_mem[imem + 4] = 0x0000000du;
+    for (unsigned i = 0; i < 8 && !(machine.sp_regs[4] & 1u); i++)
+        n64_rsp_run_pending(&machine, 1u);
+    assert((machine.sp_regs[4] & 0x03u) == 0x03u);
+    const uint32_t vector_sum[4] = {
+        0x000b000du, 0x000f0011u, 0x00130015u, 0x00170019u
+    };
+    for (unsigned i = 0; i < 4; i++) {
+        assert(n64_bus_read32(&machine, 0x04000020u + i * 4u, &value));
+        assert(value == vector_sum[i]);
+    }
+
+    n64_rsp_reset();
     free(machine.rdram);
     return 0;
 }

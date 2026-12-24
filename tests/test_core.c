@@ -269,7 +269,7 @@ static void test_vr4300_cop1_register_transfers(void)
     assert(n64_bus_write32(&machine,0x300u,0x3f800000u));
     const uint32_t program[]={
         enc_i(0x09,0,8,0x300), enc_i(0x31,8,2,0),
-        (0x11u<<26)|(2u<<21)|(2u<<16)|(9u<<11),
+        (0x11u<<26)|(9u<<16)|(2u<<11),
         (0x11u<<26)|(4u<<21)|(9u<<16)|(3u<<11),
         enc_i(0x39,8,3,4)
     };

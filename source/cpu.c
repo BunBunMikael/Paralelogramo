@@ -263,7 +263,8 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         else if (rs==6 && rd==31u) c->fcr31=(uint32_t)b;
         else if (rs==8) {
             unsigned cc=(rt>>2)&7u;
-            bool condition=((c->fcr31>>(23u+cc))&1u)!=0;
+            unsigned cc_bit=cc==0u?23u:24u+cc;
+            bool condition=((c->fcr31>>cc_bit)&1u)!=0;
             bool likely=(rt&2u)!=0, truth=(rt&1u)!=0;
             if (condition==truth) { c->next_pc=c->pc+(simm<<2); c->delay_slot=true; c->branch_pc=old_pc; }
             else if (likely) c->pc+=4u;

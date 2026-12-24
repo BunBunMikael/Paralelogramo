@@ -11,6 +11,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  host-tests:
+    name: Host regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository and pinned submodules
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Run portable regression suite
+        run: make -C tests test
+
   build-nvk:
     name: Build pinned Mesa NVK for Horizon
     runs-on: ubuntu-latest

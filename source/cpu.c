@@ -107,6 +107,41 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
     if (fmt != 16u && fmt != 17u && fmt != 20u && fmt != 21u)
         return false;
 
+    /* Keep single-precision operations in the FPU's 24-bit significand path.
+     * Promoting operands to double here can introduce a double-rounding error. */
+    if (fmt == 16u && fn <= 0x07u) {
+        float lhs = fpr_read_float(c, fs);
+        float rhs = fpr_read_float(c, ft);
+        float value;
+        switch (fn) {
+        case 0x00: value = lhs + rhs; break;
+        case 0x01: value = lhs - rhs; break;
+        case 0x02: value = lhs * rhs; break;
+        case 0x03: value = lhs / rhs; break;
+        case 0x04: value = sqrtf(lhs); break;
+        case 0x05: value = fabsf(lhs); break;
+        case 0x06: value = lhs; break;
+        default: value = -lhs; break;
+        }
+        fpr_write_float(c, fd, value);
+        return true;
+    }
+    if (fmt == 16u && fn >= 0x30u && fn <= 0x3fu) {
+        float lhs = fpr_read_float(c, fs);
+        float rhs = fpr_read_float(c, ft);
+        bool unordered = isnan(lhs) || isnan(rhs);
+        bool equal = !unordered && lhs == rhs;
+        bool less = !unordered && lhs < rhs;
+        unsigned condition = (ins >> 8) & 7u;
+        unsigned cc_bit = condition == 0u ? 23u : 24u + condition;
+        bool test = ((fn & 1u) && unordered) ||
+                    ((fn & 2u) && equal) ||
+                    ((fn & 4u) && less);
+        if (test) c->fcr31 |= 1u << cc_bit;
+        else c->fcr31 &= ~(1u << cc_bit);
+        return true;
+    }
+
     double source;
     if (fmt == 16u) source = (double)fpr_read_float(c, fs);
     else if (fmt == 17u) source = fpr_read_double(c, fs);

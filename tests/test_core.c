@@ -394,6 +394,40 @@ static void test_vr4300_cop1_register_transfers(void)
 }
 
 
+static void test_vr4300_cop1_single_precision_arithmetic(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    const uint32_t program[] = {
+        enc_i(0x0f, 0, 8, 0x3fc0), /* 1.5f */
+        enc_i(0x0f, 0, 9, 0x4010), /* 2.25f */
+        (0x11u << 26) | (4u << 21) | (8u << 16) | (1u << 11),
+        (0x11u << 26) | (4u << 21) | (9u << 16) | (2u << 11),
+        (0x11u << 26) | (16u << 21) | (2u << 16) | (1u << 11) | (3u << 6),
+        (0x11u << 26) | (9u << 16) | (10u << 11) | (3u << 6)
+    };
+    for (unsigned i = 0; i < 6; i++)
+        assert(n64_bus_write32(&machine, 0x100u + i * 4u, program[i]));
+
+    N64Cpu cpu;
+    n64_cpu_reset(&cpu);
+    cpu.cp0[12] |= 1ull << 29;
+    cpu.pc = 0xffffffff80000100ull;
+    cpu.next_pc = cpu.pc + 4u;
+    n64_cpu_run(&cpu, &machine, 6u);
+    assert((uint32_t)cpu.gpr[10] == 0x40700000u);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_vr4300_cop1_fr0_pairing(void)
 {
     uint8_t bytes[0x80] = {0x80,0x37,0x12,0x40};
@@ -917,6 +951,7 @@ int main(void)
     test_vr4300_variable_doubleword_shifts();
     test_vr4300_eret_error_level_and_exception_level();
     test_vr4300_cop1_register_transfers();
+    test_vr4300_cop1_single_precision_arithmetic();
     test_vr4300_cop1_fr0_pairing();
     test_vr4300_cop1_arithmetic();
     test_vr4300_tlb_translation();

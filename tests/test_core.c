@@ -702,25 +702,52 @@ static void test_vr4300_cop1_arithmetic(void)
     assert((uint32_t)cpu.gpr[10] == 2u);
     assert(cpu.fcr31 & (1u << 23));
 
-    /* ADD.S at 1.0 + 0.75 ULP distinguishes all four FCR31 RM modes. */
-    const uint32_t add_round = (0x11u << 26) | (16u << 21) |
-                               (4u << 16) | (2u << 11) | (6u << 6);
-    assert(n64_bus_write32(&machine, 0x200u, add_round));
-    const uint32_t expected_round[4] = {
-        0x3f800001u, /* nearest-even */
-        0x3f800000u, /* toward zero */
-        0x3f800001u, /* toward +infinity */
-        0x3f800000u  /* toward -infinity */
+    /* Exercise all four FCR31 rounding modes for positive and negative
+     * single/double results one quarter-ULP beyond the nearest midpoint. */
+    const uint32_t add_round_s = (0x11u << 26) | (16u << 21) |
+                                 (4u << 16) | (2u << 11) | (10u << 6);
+    const uint32_t add_round_d = (0x11u << 26) | (17u << 21) |
+                                 (8u << 16) | (6u << 11) | (12u << 6);
+    assert(n64_bus_write32(&machine, 0x200u, add_round_s));
+    assert(n64_bus_write32(&machine, 0x204u, add_round_d));
+    const uint32_t expected_pos_s[4] = {
+        0x3f800001u, 0x3f800000u, 0x3f800001u, 0x3f800000u
+    };
+    const uint32_t expected_neg_s[4] = {
+        0xbf800001u, 0xbf800000u, 0xbf800000u, 0xbf800001u
+    };
+    const uint64_t expected_pos_d[4] = {
+        0x3ff0000000000001ull, 0x3ff0000000000000ull,
+        0x3ff0000000000001ull, 0x3ff0000000000000ull
+    };
+    const uint64_t expected_neg_d[4] = {
+        0xbff0000000000001ull, 0xbff0000000000000ull,
+        0xbff0000000000000ull, 0xbff0000000000001ull
     };
     for (unsigned mode = 0; mode < 4; mode++) {
         n64_cpu_reset(&cpu);
         cpu.fpr[2] = 0x3f800000u;
         cpu.fpr[4] = 0x33c00000u;
+        cpu.fpr[6] = 0x3ff0000000000000ull;
+        cpu.fpr[8] = 0x3ca8000000000000ull;
         cpu.fcr31 = mode;
         cpu.pc = 0xffffffff80000200ull;
         cpu.next_pc = cpu.pc + 4u;
-        n64_cpu_run(&cpu, &machine, 1u);
-        assert((uint32_t)cpu.fpr[6] == expected_round[mode]);
+        n64_cpu_run(&cpu, &machine, 2u);
+        assert((uint32_t)cpu.fpr[10] == expected_pos_s[mode]);
+        assert(cpu.fpr[12] == expected_pos_d[mode]);
+
+        n64_cpu_reset(&cpu);
+        cpu.fpr[2] = 0xbf800000u;
+        cpu.fpr[4] = 0xb3c00000u;
+        cpu.fpr[6] = 0xbff0000000000000ull;
+        cpu.fpr[8] = 0xbca8000000000000ull;
+        cpu.fcr31 = mode;
+        cpu.pc = 0xffffffff80000200ull;
+        cpu.next_pc = cpu.pc + 4u;
+        n64_cpu_run(&cpu, &machine, 2u);
+        assert((uint32_t)cpu.fpr[10] == expected_neg_s[mode]);
+        assert(cpu.fpr[12] == expected_neg_d[mode]);
     }
 
     n64_machine_destroy(&machine);

@@ -238,7 +238,7 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
             double rounded = fpu_round_double(c, source);
             unsigned exceptions = 0;
             if (isfinite(source)) {
-                if (fabsl(source) > FLT_MAX)
+                if (fabsl(source) > DBL_MAX)
                     exceptions |= FPU_EX_OVERFLOW | FPU_EX_INEXACT;
                 else if ((long double)rounded != source) {
                     exceptions |= FPU_EX_INEXACT;
@@ -303,7 +303,7 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
         } else {
             double rounded = fpu_round_double(c, source);
             if (isfinite(source)) {
-                if (fabsl(source) > FLT_MAX)
+                if (fabsl(source) > DBL_MAX)
                     exceptions |= FPU_EX_OVERFLOW | FPU_EX_INEXACT;
                 else if ((long double)rounded != source) {
                     exceptions |= FPU_EX_INEXACT;

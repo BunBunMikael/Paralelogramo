@@ -1142,6 +1142,15 @@ static void test_sp_task_control_registers(void)
     assert(n64_bus_read32(&machine, 0x04040010u, &value));
     assert((value & 1u) == 0u);
 
+    /* SP semaphore reads return the old value and set it; any write clears it. */
+    assert(n64_bus_read32(&machine, N64_SP_REG_BASE + 0x1cu, &value) && value == 0u);
+    assert(machine.sp_regs[7] == 1u);
+    assert(n64_bus_read32(&machine, N64_SP_REG_BASE + 0x1cu, &value) && value == 1u);
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 0x1cu, 0xffffffffu));
+    assert(machine.sp_regs[7] == 0u);
+    assert(n64_bus_read32(&machine, N64_SP_REG_BASE + 0x1cu, &value) && value == 0u);
+    assert(machine.sp_regs[7] == 1u);
+
     n64_machine_destroy(&machine);
     rom_unload(&rom);
     unlink(path);

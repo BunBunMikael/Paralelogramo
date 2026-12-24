@@ -8,9 +8,7 @@
 #define N64_RDRAM_REG_BASE 0x03f00000u
 #define N64_RDRAM_REG_SIZE 0x00100000u
 #define N64_SP_MEM_BASE  0x04000000u
-#define N64_SP_REG_BASE  0x04040000u
 #define N64_SP_PC_BASE   0x04080000u
-#define N64_DPC_BASE     0x04100000u
 #define N64_MI_BASE      0x04300000u
 #define N64_VI_BASE      0x04400000u
 #define N64_AI_BASE      0x04500000u
@@ -528,7 +526,7 @@ static bool rdram_register_write(N64Machine *m,uint32_t address,uint32_t value)
     return true;
 }
 
-static bool read_register(const N64Machine *m, uint32_t address, uint32_t *value)
+static bool read_register(N64Machine *m, uint32_t address, uint32_t *value)
 {
     if (address == N64_SP_PC_BASE) { *value = m->sp_pc & 0x0ffcu; return true; }
     if (in_range(address,N64_RDRAM_REG_BASE,N64_RDRAM_REG_SIZE)) return rdram_register_read(m,address,value);
@@ -545,7 +543,8 @@ static bool read_register(const N64Machine *m, uint32_t address, uint32_t *value
         unsigned index = (address - N64_SP_REG_BASE) >> 2;
         if (index == 5) { *value = 0; return true; } /* DMA queue is synchronous */
         if (index == 6) { *value = (m->sp_regs[4] >> 2) & 1u; return true; }
-        *value = m->sp_regs[index]; /* semaphore */
+        *value = m->sp_regs[index];
+        if (index == 7u) m->sp_regs[7] = 1u; /* Read-to-set semaphore. */
         return true;
     }
     if (in_range(address, N64_DPC_BASE, 0x20u)) {
@@ -943,7 +942,7 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
     }
 }
 
-bool n64_bus_read32(const N64Machine *machine, uint32_t address, uint32_t *value)
+bool n64_bus_read32(N64Machine *machine, uint32_t address, uint32_t *value)
 {
     if (!machine || !value) return false;
     uint32_t physical = physical_address(address);
@@ -974,7 +973,7 @@ bool n64_bus_read32(const N64Machine *machine, uint32_t address, uint32_t *value
     return true;
 }
 
-bool n64_bus_read8(const N64Machine *machine, uint32_t address, uint8_t *value)
+bool n64_bus_read8(N64Machine *machine, uint32_t address, uint8_t *value)
 {
     if (!machine || !value) return false;
     uint32_t p = physical_address(address);
@@ -1008,7 +1007,7 @@ bool n64_bus_read8(const N64Machine *machine, uint32_t address, uint8_t *value)
     return false;
 }
 
-bool n64_bus_read16(const N64Machine *machine, uint32_t address, uint16_t *value)
+bool n64_bus_read16(N64Machine *machine, uint32_t address, uint16_t *value)
 {
     uint8_t a, b;
     if (!value || !n64_bus_read8(machine, address, &a) ||
@@ -1017,7 +1016,7 @@ bool n64_bus_read16(const N64Machine *machine, uint32_t address, uint16_t *value
     return true;
 }
 
-bool n64_bus_read64(const N64Machine *machine, uint32_t address, uint64_t *value)
+bool n64_bus_read64(N64Machine *machine, uint32_t address, uint64_t *value)
 {
     uint32_t hi, lo;
     if (!value || !n64_bus_read32(machine, address, &hi) ||

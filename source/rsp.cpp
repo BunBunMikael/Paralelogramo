@@ -25,46 +25,6 @@ static void bind_registers(N64Machine *machine)
     rsp_state.cp0.irq = &machine->mi_intr;
 }
 
-static bool rsp_dma(N64Machine *machine, bool dram_to_sp, uint32_t length_register)
-{
-    uint32_t mem = machine->sp_regs[0] & 0x1ff8u;
-    uint32_t dram = machine->sp_regs[1] & 0x00fffff8u;
-    uint32_t length = ((length_register & 0x0fffu) + 1u + 7u) & ~7u;
-    uint32_t count = ((length_register >> 12) & 0xffu) + 1u;
-    uint32_t skip = (length_register >> 20) & 0x0fffu;
-    /* Match the RSP DMA hardware rule: a row is clipped at the 4 KiB bank edge. */
-    if (length > 0x1000u - (mem & 0x0fffu))
-        length = 0x1000u - (mem & 0x0fffu);
-
-    machine->sp_regs[4] |= 0x04u;
-    for (uint32_t row = 0; row < count; row++) {
-        uint32_t local = mem & 0x0fffu;
-        uint32_t *sp = machine->sp_mem + ((mem & 0x1000u) ? DMEM_WORDS : 0u);
-        for (uint32_t i = 0; i < length; i++) {
-            uint32_t dram_address = (dram + i) & (uint32_t)(machine->rdram_size - 1u);
-            uint32_t sp_address = (local + i) & 0x0fffu;
-            if (dram_to_sp) {
-                uint8_t byte = machine->rdram[dram_address];
-                WRITE_MEM_U8(sp, sp_address, byte);
-            } else {
-                uint8_t byte = READ_MEM_U8(sp, sp_address);
-                machine->rdram[dram_address] = byte;
-            }
-        }
-        mem = (mem & 0x1000u) | ((mem + length) & 0x0ff8u);
-        dram = (dram + length + skip) & 0x00fffff8u;
-    }
-
-    machine->sp_regs[0] = mem;
-    machine->sp_regs[1] = dram;
-    if (dram_to_sp)
-        machine->sp_regs[2] = 0x0ff8u;
-    else
-        machine->sp_regs[3] = 0x0ff8u;
-    machine->sp_regs[4] &= ~0x04u;
-    return true;
-}
-
 static inline int32_t sign_extend_7(uint32_t value)
 {
     return (int32_t)(value & 0x40u ? value | 0xffffff80u : value & 0x7fu);
@@ -228,27 +188,23 @@ static bool execute_one(N64Machine *machine)
         case 0x0d: result = a | uimm; write_rt = true; break;
         case 0x0e: result = a ^ uimm; write_rt = true; break;
         case 0x0f: result = uimm << 16; write_rt = true; break;
-        case 0x10:
+        case 0x10: {
+            uint32_t address;
+            if (rd < 8u)
+                address = N64_SP_REG_BASE + rd * 4u;
+            else if (rd < 16u)
+                address = N64_DPC_BASE + (rd - 8u) * 4u;
+            else
+                break;
             if (rs == 0u) {
-                (void)RSP_MFC0(&rsp_state, rt, rd);
+                uint32_t value = 0;
+                if (n64_bus_read32(machine, address, &value) && rt)
+                    rsp_state.sr[rt] = value;
             } else if (rs == 4u) {
-                (void)RSP_MTC0(&rsp_state, rd, rt);
-                if (rd == RSP::CP0_REGISTER_DMA_READ_LENGTH)
-                    (void)rsp_dma(machine, true, machine->sp_regs[2]);
-                else if (rd == RSP::CP0_REGISTER_DMA_WRITE_LENGTH)
-                    (void)rsp_dma(machine, false, machine->sp_regs[3]);
-                else if (rd == RSP::CP0_REGISTER_CMD_START) {
-                    machine->dpc_start_valid = false;
-                    machine->dpc_end_valid = false;
-                } else if (rd == RSP::CP0_REGISTER_CMD_END) {
-                    machine->dpc_end_valid = true;
-                    n64_machine_rdp_flush(machine);
-                } else if (rd == RSP::CP0_REGISTER_CMD_STATUS &&
-                           !(machine->dpc_regs[3] & 0x02u)) {
-                    n64_machine_rdp_flush(machine);
-                }
+                (void)n64_bus_write32(machine, address, rsp_state.sr[rt]);
             }
             break;
+        }
         case 0x12:
             if (rs == 0u) RSP_MFC2(&rsp_state, rt, rd, (instruction >> 7) & 15u);
             else if (rs == 2u) RSP_CFC2(&rsp_state, rt, rd);

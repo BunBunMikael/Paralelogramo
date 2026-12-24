@@ -186,38 +186,52 @@ static bool rdram_copy_to_cart(N64Machine *m, uint32_t dram, uint32_t cart,
 
 static bool sp_dma(N64Machine *m, bool dram_to_sp, uint32_t length_reg)
 {
-    uint32_t mem = m->sp_regs[0] & 0x1ff8u;
-    uint32_t dram = m->sp_regs[1] & 0x00fff8u;
-    size_t length = (size_t)(length_reg & 0x0fffu) + 1u;
-    unsigned count = ((length_reg >> 12) & 0xffu) + 1u;
-    size_t skip = (length_reg >> 20) & 0x0fffu;
-    unsigned bank = (m->sp_regs[0] >> 12) & 1u;
-    size_t bank_base = bank ? 0x1000u : 0u;
-
-    for (unsigned block = 0; block < count; block++) {
-        uint32_t row_dram = dram;
-        if (!dram_to_sp && (dram > m->rdram_size || length > m->rdram_size - dram))
-            return false;
-        for (size_t i = 0; i < length; i++) {
-            size_t local = bank_base + ((mem + i) & 0xfffu);
-            uint32_t main = dram + (uint32_t)i;
-            if (main >= m->rdram_size)
-                return false;
-            if (dram_to_sp)
-                sp_mem_write8(m, (uint32_t)local, m->rdram[main]);
-            else
-                m->rdram[main] = sp_mem_read8(m, (uint32_t)local);
-        }
-        if (!dram_to_sp)
-            mark_rdram_write(m, row_dram, length);
-        mem = (mem + (uint32_t)length + 7u) & 0x1ff8u;
-        dram += (uint32_t)length + (block + 1u < count ? (uint32_t)skip : 0u);
+    if (!m->rdram || !m->rdram_size || (m->rdram_size & (m->rdram_size - 1u))) {
+        m->sp_regs[4] &= ~0x04u;
+        return false;
     }
 
-    m->sp_regs[0] = (m->sp_regs[0] & 0x1000u) | (mem & 0x0ff8u);
-    m->sp_regs[1] = dram & 0x00ffffffu;
-    m->sp_regs[3] = 0;
-    m->sp_regs[4] &= ~0x04u; /* DMA busy */
+    uint32_t mem = m->sp_regs[0] & 0x1ff8u;
+    uint32_t dram = m->sp_regs[1] & 0x00fffff8u;
+    size_t length = ((size_t)(length_reg & 0x0fffu) + 1u + 7u) & ~(size_t)7u;
+    unsigned count = ((length_reg >> 12) & 0xffu) + 1u;
+    size_t skip = (length_reg >> 20) & 0x0fffu;
+    uint32_t rdram_mask = (uint32_t)(m->rdram_size - 1u);
+    uint32_t bank_base = mem & 0x1000u;
+
+    for (unsigned block = 0; block < count; block++) {
+        uint32_t row_dram = dram & rdram_mask;
+        for (size_t i = 0; i < length; i++) {
+            uint32_t local = bank_base | ((mem + (uint32_t)i) & 0x0fffu);
+            uint32_t main = (row_dram + (uint32_t)i) & rdram_mask;
+            if (dram_to_sp)
+                sp_mem_write8(m, local, m->rdram[main]);
+            else
+                m->rdram[main] = sp_mem_read8(m, local);
+        }
+
+        if (!dram_to_sp) {
+            size_t first = length;
+            if (first > m->rdram_size - row_dram) {
+                first = m->rdram_size - row_dram;
+                mark_rdram_write(m, row_dram, first);
+                mark_rdram_write(m, 0, length - first);
+            } else {
+                mark_rdram_write(m, row_dram, first);
+            }
+        }
+
+        mem = (mem & 0x1000u) | ((mem + (uint32_t)length) & 0x0ff8u);
+        dram = (dram + (uint32_t)length + (uint32_t)skip) & 0x00fffff8u;
+    }
+
+    m->sp_regs[0] = mem;
+    m->sp_regs[1] = dram;
+    if (dram_to_sp)
+        m->sp_regs[2] = 0x0ff8u;
+    else
+        m->sp_regs[3] = 0x0ff8u;
+    m->sp_regs[4] &= ~0x04u;
     return true;
 }
 

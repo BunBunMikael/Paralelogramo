@@ -110,9 +110,10 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         case 0x19: { uint64_t z=(uint64_t)(uint32_t)a*(uint32_t)b; c->lo=sx32((uint32_t)z); c->hi=sx32((uint32_t)(z>>32)); break; }
         case 0x1a: if ((int32_t)b) { c->lo=sx32((uint32_t)((int32_t)a/(int32_t)b)); c->hi=sx32((uint32_t)((int32_t)a%(int32_t)b)); } break;
         case 0x1b: if ((uint32_t)b) { c->lo=sx32((uint32_t)a/(uint32_t)b); c->hi=sx32((uint32_t)a%(uint32_t)b); } break;
-        case 0x20: case 0x22: { int32_t z; if (__builtin_add_overflow((int32_t)a,(int32_t)b,&z)) {take_exception=true;exc=12;} else {result=sx32((uint32_t)z);write_rd=true;} break; }
+        case 0x20: { int32_t z; if (__builtin_add_overflow((int32_t)a,(int32_t)b,&z)) {take_exception=true;exc=12;} else {result=sx32((uint32_t)z);write_rd=true;} break; }
+        case 0x22: { int32_t z; if (__builtin_sub_overflow((int32_t)a,(int32_t)b,&z)) {take_exception=true;exc=12;} else {result=sx32((uint32_t)z);write_rd=true;} break; }
         case 0x21: result=sx32((uint32_t)a+(uint32_t)b); write_rd=true; break;
-        case 0x23: result=a+b; write_rd=true; break;
+        case 0x23: result=sx32((uint32_t)a-(uint32_t)b); write_rd=true; break;
         case 0x24: result=a&b; write_rd=true; break;
         case 0x25: result=a|b; write_rd=true; break;
         case 0x26: result=a^b; write_rd=true; break;

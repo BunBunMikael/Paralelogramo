@@ -859,7 +859,7 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
             uint32_t lines = (machine->vi_regs[6] & 0x3ffu) + 1u;
             if (!lines)
                 lines = 525u;
-            uint32_t current_line = (machine->vi_regs[4] >> 1) & 0x1ffu;
+            uint32_t current_line = (machine->vi_regs[4] >> 1) & 0x3ffu;
             uint32_t field = machine->vi_regs[4] & 1u;
             current_line++;
             if (current_line >= lines) {

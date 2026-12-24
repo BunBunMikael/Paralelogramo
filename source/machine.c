@@ -658,6 +658,7 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
     machine->pif_boot_state=N64_PIF_BOOT_RESET;
     machine->pif_ram[63]=0;
     machine->mi_mode = 0x0080u;
+    machine->sp_regs[4] = 0x01u; /* SP starts halted until the CPU submits a task. */
     machine->vi_regs[6] = 524u; /* NTSC vertical sync: 525 lines */
     machine->pi_regs[5] = 0x0fu;
     machine->pi_regs[6] = 0x0fu;

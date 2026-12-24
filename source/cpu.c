@@ -1,4 +1,5 @@
 #include "cpu.h"
+#include "rsp.h"
 
 #include <limits.h>
 #include <math.h>
@@ -601,6 +602,8 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
 
 void n64_cpu_run(N64Cpu *cpu, N64Machine *machine, uint32_t instruction_budget)
 {
-    while (instruction_budget-- && !cpu->halted)
+    while (instruction_budget-- && !cpu->halted) {
         (void)n64_cpu_step(cpu,machine);
+        n64_rsp_run_pending(machine, 250000u);
+    }
 }

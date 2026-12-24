@@ -800,6 +800,8 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
 void n64_machine_destroy(N64Machine *machine)
 {
     if (!machine) return;
+    n64_rdp_vulkan_destroy(machine->rdp_backend);
+    machine->rdp_backend = NULL;
     free(machine->rdram);
     free(machine->rdp_command_buffer);
     memset(machine, 0, sizeof(*machine));

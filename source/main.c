@@ -10,7 +10,7 @@ static void draw_browser(const Browser *browser, const char *message)
 {
     consoleClear();
     printf("Paralelogramo - Nintendo 64 for Switch\n");
-    printf("SD: %s\n", browser->path);
+    printf("SD: %s\\n", strncmp(browser->path, "sdmc:", 5) == 0 ? browser->path + 5 : browser->path);
     printf("------------------------------------------------------------\n");
 
     if (browser->count == 0) {

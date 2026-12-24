@@ -108,6 +108,55 @@ static long double fpu_round_mode(long double value, unsigned mode)
     }
 }
 
+/* The FCR31 RM field controls the final IEEE-754 rounding step. The initial
+ * cast supplies round-to-nearest-even; nextafter adjusts it by one ULP for
+ * the three directed modes without changing the host thread's FP environment. */
+static float fpu_round_single(const N64Cpu *c, long double value)
+{
+    float rounded = (float)value;
+    switch (c->fcr31 & 3u) {
+    case 1:
+        if ((value > 0.0L && (long double)rounded > value) ||
+            (value < 0.0L && (long double)rounded < value))
+            rounded = nextafterf(rounded, 0.0f);
+        break;
+    case 2:
+        if ((long double)rounded < value)
+            rounded = nextafterf(rounded, INFINITY);
+        break;
+    case 3:
+        if ((long double)rounded > value)
+            rounded = nextafterf(rounded, -INFINITY);
+        break;
+    default:
+        break;
+    }
+    return rounded;
+}
+
+static double fpu_round_double(const N64Cpu *c, long double value)
+{
+    double rounded = (double)value;
+    switch (c->fcr31 & 3u) {
+    case 1:
+        if ((value > 0.0L && (long double)rounded > value) ||
+            (value < 0.0L && (long double)rounded < value))
+            rounded = nextafter(rounded, 0.0);
+        break;
+    case 2:
+        if ((long double)rounded < value)
+            rounded = nextafter(rounded, INFINITY);
+        break;
+    case 3:
+        if ((long double)rounded > value)
+            rounded = nextafter(rounded, -INFINITY);
+        break;
+    default:
+        break;
+    }
+    return rounded;
+}
+
 static void fpu_begin_instruction(N64Cpu *c)
 {
     c->fpu_exception_pending = false;
@@ -169,10 +218,10 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
 
     if (fmt == 20u || fmt == 21u) {
         if (fn == 0x20u) {
-            float rounded = (float)source;
+            float rounded = fpu_round_single(c, source);
             unsigned exceptions = 0;
             if (isfinite(source)) {
-                if (isinf(rounded))
+                if (fabsl(source) > FLT_MAX)
                     exceptions |= FPU_EX_OVERFLOW | FPU_EX_INEXACT;
                 else if ((long double)rounded != source) {
                     exceptions |= FPU_EX_INEXACT;
@@ -186,10 +235,10 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
             return true;
         }
         if (fn == 0x21u) {
-            double rounded = (double)source;
+            double rounded = fpu_round_double(c, source);
             unsigned exceptions = 0;
             if (isfinite(source)) {
-                if (isinf(rounded))
+                if (fabsl(source) > FLT_MAX)
                     exceptions |= FPU_EX_OVERFLOW | FPU_EX_INEXACT;
                 else if ((long double)rounded != source) {
                     exceptions |= FPU_EX_INEXACT;
@@ -238,9 +287,9 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
     if (fn == 0x20u || fn == 0x21u) {
         unsigned exceptions = 0;
         if (fn == 0x20u) {
-            float rounded = (float)source;
+            float rounded = fpu_round_single(c, source);
             if (isfinite(source)) {
-                if (isinf(rounded))
+                if (fabsl(source) > FLT_MAX)
                     exceptions |= FPU_EX_OVERFLOW | FPU_EX_INEXACT;
                 else if ((long double)rounded != source) {
                     exceptions |= FPU_EX_INEXACT;
@@ -252,9 +301,9 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
                 return true;
             fpr_write_float(c, fd, rounded);
         } else {
-            double rounded = (double)source;
+            double rounded = fpu_round_double(c, source);
             if (isfinite(source)) {
-                if (isinf(rounded))
+                if (fabsl(source) > FLT_MAX)
                     exceptions |= FPU_EX_OVERFLOW | FPU_EX_INEXACT;
                 else if ((long double)rounded != source) {
                     exceptions |= FPU_EX_INEXACT;
@@ -291,8 +340,8 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
         exceptions |= FPU_EX_DIVZERO;
     } else if (isfinite(source) && (fn == 0x04u || isfinite(rhs))) {
         if (source_double) {
-            double rounded = (double)exact;
-            if (isinf(rounded))
+            double rounded = fpu_round_double(c, exact);
+            if (fabsl(exact) > DBL_MAX)
                 exceptions |= FPU_EX_OVERFLOW | FPU_EX_INEXACT;
             else if ((long double)rounded != exact) {
                 exceptions |= FPU_EX_INEXACT;
@@ -300,8 +349,8 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
                     exceptions |= FPU_EX_UNDERFLOW;
             }
         } else {
-            float rounded = (float)exact;
-            if (isinf(rounded))
+            float rounded = fpu_round_single(c, exact);
+            if (fabsl(exact) > FLT_MAX)
                 exceptions |= FPU_EX_OVERFLOW | FPU_EX_INEXACT;
             else if ((long double)rounded != exact) {
                 exceptions |= FPU_EX_INEXACT;
@@ -314,9 +363,9 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
     if (fpu_raise(c, exceptions))
         return true;
     if (source_double)
-        fpr_write_double(c, fd, (double)exact);
+        fpr_write_double(c, fd, fpu_round_double(c, exact));
     else
-        fpr_write_float(c, fd, (float)exact);
+        fpr_write_float(c, fd, fpu_round_single(c, exact));
     return true;
 }
 

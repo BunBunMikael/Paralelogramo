@@ -702,6 +702,27 @@ static void test_vr4300_cop1_arithmetic(void)
     assert((uint32_t)cpu.gpr[10] == 2u);
     assert(cpu.fcr31 & (1u << 23));
 
+    /* ADD.S at 1.0 + 0.75 ULP distinguishes all four FCR31 RM modes. */
+    const uint32_t add_round = (0x11u << 26) | (16u << 21) |
+                               (4u << 16) | (2u << 11) | (6u << 6);
+    assert(n64_bus_write32(&machine, 0x200u, add_round));
+    const uint32_t expected_round[4] = {
+        0x3f800001u, /* nearest-even */
+        0x3f800000u, /* toward zero */
+        0x3f800001u, /* toward +infinity */
+        0x3f800000u  /* toward -infinity */
+    };
+    for (unsigned mode = 0; mode < 4; mode++) {
+        n64_cpu_reset(&cpu);
+        cpu.fpr[2] = 0x3f800000u;
+        cpu.fpr[4] = 0x33c00000u;
+        cpu.fcr31 = mode;
+        cpu.pc = 0xffffffff80000200ull;
+        cpu.next_pc = cpu.pc + 4u;
+        n64_cpu_run(&cpu, &machine, 1u);
+        assert((uint32_t)cpu.fpr[6] == expected_round[mode]);
+    }
+
     n64_machine_destroy(&machine);
     rom_unload(&rom);
     unlink(path);

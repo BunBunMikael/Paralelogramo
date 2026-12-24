@@ -6,26 +6,32 @@ This repository is intended to become a standalone Switch application. It is **n
 
 ## Current status
 
-The first milestone is deliberately small: establish a reproducible devkitA64 GitHub Actions build and produce a valid homebrew NRO. The current executable is only a build-system smoke test; it does not emulate games yet.
+The project currently has a native Switch application shell and a minimal SD-card browser. The browser can navigate directories, sort entries alphabetically, identify `.z64`, `.n64`, and `.v64` ROM files, and report a selected ROM. Actual game execution is not implemented until the N64 machine core and renderer are integrated.
 
-Every push, pull request, or manual workflow dispatch builds `paralelogramo.nro` in the official `devkitpro/devkita64` container and uploads it as the `Paralelogramo-NRO` artifact.
+Every push, pull request, or manual workflow dispatch builds `paralelogramo.nro` in the `devkitpro/devkita64` container and uploads it as the `Paralelogramo-NRO` artifact. The build is still being validated; check the Actions run before treating an artifact as usable.
 
-## Intended application
+## Frontend
 
-The initial frontend will stay minimal:
+The frontend is deliberately minimal:
 
 - Browse the SD card from `/`.
-- Navigate directories and show a plain, alphabetically sorted filename list.
+- Navigate directories with the D-pad and A/B.
+- Show a plain, alphabetically sorted filename list; no cover art or metadata scraping.
 - Recognize `.z64`, `.n64`, and `.v64` ROMs.
-- Launch the selected ROM and return to the browser when emulation exits.
-- Keep the browser inactive while a game is running.
-- Provide basic save/configuration handling.
+- Refresh the current directory with X.
+- Keep the browser as a separate application state from emulation.
+- Return to the browser when the emulation core exits.
+- Add basic save/configuration handling through the emulator core.
 
-## Emulator architecture notes
+Current controls: D-pad to move, A to open a directory or select a ROM, B to go to the parent directory, X to refresh, and + to exit. ROM selection currently reports that the emulation core is not integrated.
+
+The browser uses libnx's SD filesystem mount and standard directory/stat APIs. It has a bounded in-memory listing to keep frontend memory use predictable.
+
+## Emulator architecture
 
 ParaLLEl-RDP is the N64 Reality Display Processor implementation. ParaLLEl-RSP is a Reality Signal Processor implementation; neither is the N64's main VR4300 CPU core. A complete emulator still needs the main CPU, memory/bus, audio, input/peripheral handling, timing, and save-memory behavior.
 
-The standalone ParaLLEl-RDP codebase is the preferred graphics starting point. Its Vulkan backend is a major Horizon OS integration task. We will evaluate the renderer and its required Vulkan features directly against the Switch platform, without depending on an existing Switch emulator frontend or importing another project's frontend stack.
+The standalone ParaLLEl-RDP codebase is the preferred graphics starting point. We will first evaluate its established Vulkan renderer against the native Horizon environment. Deko3D remains a valid alternative if the Vulkan path proves impractical on Switch; we will choose based on a working implementation rather than API preference.
 
 ParaLLEl-RSP will be evaluated as the N64 Reality Signal Processor implementation. A separate main VR4300 CPU core and the remaining N64 machine components are still required. Their source and integration boundaries will be selected specifically for this project; no existing Switch emulator frontend is being used as the base.
 
@@ -39,7 +45,7 @@ The GitHub Actions workflow uses:
 - `switchbrew/libnx`, built and installed in the job
 - The repository Makefile, following the standard libnx application template
 
-Run the **Build Paralelogramo** workflow from the repository's Actions tab. Download the `Paralelogramo-NRO` artifact and place `paralelogramo.nro` on the SD card to test the initial shell.
+Run the **Build Paralelogramo** workflow from the repository's Actions tab. Download the `Paralelogramo-NRO` artifact and place `paralelogramo.nro` on the SD card to test the frontend.
 
 ## Upstream references
 

@@ -228,15 +228,6 @@ static bool execute_one(N64Machine *machine)
         case 0x0d: result = a | uimm; write_rt = true; break;
         case 0x0e: result = a ^ uimm; write_rt = true; break;
         case 0x0f: result = uimm << 16; write_rt = true; break;
-        case 0x12:
-            switch (rs) {
-            case 0x00: RSP_MFC2(&rsp_state, rt, rd, (instruction >> 7) & 15u); break;
-            case 0x02: RSP_CFC2(&rsp_state, rt, rd); break;
-            case 0x04: RSP_MTC2(&rsp_state, rt, rd, (instruction >> 7) & 15u); break;
-            case 0x06: RSP_CTC2(&rsp_state, rt, rd); break;
-            default: break;
-            }
-            break;
         case 0x10:
             if (rs == 0u) {
                 (void)RSP_MFC0(&rsp_state, rt, rd);

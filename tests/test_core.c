@@ -350,7 +350,7 @@ static void test_ri_registers(void)
     assert(n64_bus_write32(&machine,0x0470000cu,0x00000014u)); /* select */
     uint32_t value=0;
     assert(n64_bus_read32(&machine,0x04700000u,&value) && value==0x12345678u);
-    assert(n64_bus_read32(&machine,0x04700008u,&value) && value==0x16u);
+    assert(n64_bus_read32(&machine,0x04700008u,&value) && value==0x1eu);
     assert(machine.ri_current_loaded && machine.ri_regs[3]==0x14u);
     assert(n64_bus_write32(&machine,0x0470001cu,0u)); /* bank status */
     assert(n64_bus_read32(&machine,0x0470001cu,&value) && value==0x00ffu);

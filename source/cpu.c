@@ -124,7 +124,6 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         case 0x2f: result=a-b; write_rd=true; break;
         case 0x30: if ((int32_t)a >= (int32_t)b) {take_exception=true;exc=13;} break;
         case 0x34: if ((int64_t)a >= (int64_t)b) {take_exception=true;exc=13;} break;
-        case 0x2f+1: break;
         case 0x38: result=b<<sa; write_rd=true; break;
         case 0x3a: result=b>>sa; write_rd=true; break;
         case 0x3b: result=(uint64_t)((int64_t)b>>sa); write_rd=true; break;
@@ -185,7 +184,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         case 0x2d: result=a<b;write_rd=true;break;
         default: take_exception=true;break;
         } break;
-    case 0x20: case 0x24: case 0x30: case 0x34: {
+    case 0x20: case 0x24: case 0x30: {
         unsigned n=(op==0x20||op==0x24)?1:4;
         if (!read_mem(m,address,n,&result)) {take_exception=true;exc=4;bad=address;break;}
         if (op==0x20) result=sx8((uint8_t)result);
@@ -197,22 +196,27 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         if (!read_mem(m,address,2,&result)) {take_exception=true;exc=4;bad=address;break;}
         result=op==0x21?sx16((uint16_t)result):(uint16_t)result;write_rt=true;break;
     }
-    case 0x23: case 0x27: case 0x37: {
-        if (!read_mem(m,address,4,&result)) {take_exception=true;exc=4;bad=address;break;}
-        result=op==0x23?sx32((uint32_t)result):(uint32_t)result;write_rt=true;break;
+    case 0x23: case 0x27: case 0x34: case 0x37: {
+        unsigned n=(op==0x34||op==0x37)?8:4;
+        if (!read_mem(m,address,n,&result)) {take_exception=true;exc=4;bad=address;break;}
+        if(op==0x23) result=sx32((uint32_t)result);
+        else if(op==0x27) result=(uint32_t)result;
+        write_rt=true;break;
     }
     case 0x1f: /* SPECIAL3 subset */
         if (fn==0x00) { unsigned pos=SA(ins), size=RD(ins)+1; uint64_t mask=size>=64?~0ull:((1ull<<size)-1); result=(uint32_t)((b>>pos)&mask); write_rt=true; }
         else if (fn==0x04) { unsigned pos=SA(ins), size=RD(ins)+1; uint64_t mask=size>=64?~0ull:((1ull<<size)-1); uint32_t v=(uint32_t)((b&mask)<<pos); if(!n64_bus_write32(m,(uint32_t)address,v)){take_exception=true;exc=5;bad=address;} }
         else take_exception=true;
         break;
-    case 0x28: case 0x38: case 0x3c: case 0x3f:
-        if (!write_mem(m,address,op==0x28?1:op==0x38?4:8,b)) {take_exception=true;exc=5;bad=address;}
-        if(op==0x3c) { if(!c->llbit||c->ll_address!=(address&~7ull)) result=0; else result=write_mem(m,address,4,b)?1:0; c->llbit=false;write_rt=true; }
-        if(op==0x3f) { if(!c->llbit||c->ll_address!=(address&~7ull)) result=0; else result=write_mem(m,address,8,b)?1:0; c->llbit=false;write_rt=true; }
+    case 0x28: case 0x29: case 0x2b: case 0x3f:
+        if (!write_mem(m,address,op==0x28?1:op==0x29?2:op==0x2b?4:8,b)) {take_exception=true;exc=5;bad=address;}
         break;
-    case 0x29: case 0x2b: case 0x3d:
-        if (!write_mem(m,address,op==0x29?2:op==0x2b?4:8,b)) {take_exception=true;exc=5;bad=address;} break;
+    case 0x38: case 0x3c: {
+        unsigned n=op==0x38?4:8;
+        if (!c->llbit || c->ll_address!=(address&~7ull)) result=0;
+        else result=write_mem(m,address,n,b)?1:0;
+        c->llbit=false; write_rt=true; break;
+    }
     case 0x2f: /* CACHE */ break;
     default: take_exception=true; break;
     }

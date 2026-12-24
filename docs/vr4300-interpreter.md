@@ -15,3 +15,6 @@ The interpreter now decodes the MIPS III 64-bit multiply/divide operations as SP
 ## Branch displacement and LL/SC bookkeeping
 
 Branch target calculation now avoids left-shifting negative signed immediates, which is undefined behavior in C. LL/SC reservations are tracked against the exact effective address rather than an 8-byte-masked address, and exception entry clears the reservation. This is a conservative interpreter-level correction; reservation invalidation by all intervening bus writes and the exact hardware reservation granule still require a full coherence audit.
+
+
+The variable 64-bit shift instructions (DSLLV, DSRLV, DSRAV) are now decoded, and signed 32-bit DIV handles the INT32_MIN / -1 corner without invoking C signed-division overflow. Regression cases were added; they remain unexecuted pending the batched host validation milestone.

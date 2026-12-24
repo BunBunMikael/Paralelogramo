@@ -314,6 +314,31 @@ static void test_vr4300_ll_sc_exact_address_reservation(void)
 }
 
 
+static void test_vr4300_variable_doubleword_shifts(void)
+{
+    uint8_t bytes[0x80] = {0x80,0x37,0x12,0x40};
+    char path[64]; write_temp_rom(bytes,sizeof(bytes),path);
+    RomImage rom={0}; assert(rom_load(&rom,path));
+    N64Machine machine={0}; assert(n64_machine_init(&machine,&rom));
+    const uint32_t program[] = {
+        enc_i(0x0f,0,8,0x1234),                 /* t0 = 0x12340000 */
+        enc_i(0x0d,8,8,0x5678),                 /* t0 = 0x12345678 */
+        enc_i(0x09,0,9,4),                     /* t1 = shift count */
+        enc_r(9,8,10,0x14),                    /* dsllv t2,t0,t1 */
+        enc_r(9,10,11,0x16),                   /* dsrlv t3,t2,t1 */
+        enc_i(0x09,0,12,-1),                   /* t4 = -1 */
+        enc_r(9,12,13,0x17)                    /* dsrav t5,t4,t1 */
+    };
+    for(unsigned i=0;i<7;i++) assert(n64_bus_write32(&machine,0x100u+i*4u,program[i]));
+    N64Cpu cpu; n64_cpu_reset(&cpu); cpu.pc=0xffffffff80000100ull;cpu.next_pc=cpu.pc+4;
+    n64_cpu_run(&cpu,&machine,7);
+    assert(cpu.gpr[10]==0x123456780ull);
+    assert(cpu.gpr[11]==0x12345678ull);
+    assert(cpu.gpr[13]==UINT64_MAX);
+    n64_machine_destroy(&machine);rom_unload(&rom);unlink(path);
+}
+
+
 static void test_vr4300_cop1_register_transfers(void)
 {
     uint8_t bytes[0x80] = {0x80,0x37,0x12,0x40};
@@ -636,6 +661,7 @@ int main(void)
     test_vr4300_delay_slot_exception();
     test_vr4300_64bit_arithmetic_and_lld_scd();
     test_vr4300_ll_sc_exact_address_reservation();
+    test_vr4300_variable_doubleword_shifts();
     test_vr4300_cop1_register_transfers();
     test_vr4300_cop1_fr0_pairing();
     test_vr4300_tlb_translation();

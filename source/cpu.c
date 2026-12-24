@@ -229,7 +229,13 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         case 0x13: c->lo=a; break;
         case 0x18: { int64_t x=(int32_t)a,y=(int32_t)b,z=x*y; c->lo=sx32((uint32_t)z); c->hi=sx32((uint32_t)((uint64_t)z>>32)); break; }
         case 0x19: { uint64_t z=(uint64_t)(uint32_t)a*(uint32_t)b; c->lo=sx32((uint32_t)z); c->hi=sx32((uint32_t)(z>>32)); break; }
-        case 0x1a: if ((int32_t)b) { c->lo=sx32((uint32_t)((int32_t)a/(int32_t)b)); c->hi=sx32((uint32_t)((int32_t)a%(int32_t)b)); } break;
+        case 0x1a:
+            if ((int32_t)b) {
+                int32_t dividend=(int32_t)a, divisor=(int32_t)b;
+                if (dividend==INT32_MIN && divisor==-1) { c->lo=sx32((uint32_t)INT32_MIN); c->hi=0; }
+                else { c->lo=sx32((uint32_t)(dividend/divisor)); c->hi=sx32((uint32_t)(dividend%divisor)); }
+            }
+            break;
         case 0x1b: if ((uint32_t)b) { c->lo=sx32((uint32_t)a/(uint32_t)b); c->hi=sx32((uint32_t)a%(uint32_t)b); } break;
         case 0x1c: { __int128_t z=(__int128_t)(int64_t)a*(__int128_t)(int64_t)b; c->lo=(uint64_t)z; c->hi=(uint64_t)(z>>64); break; }
         case 0x1d: { __uint128_t z=(__uint128_t)a*(__uint128_t)b; c->lo=(uint64_t)z; c->hi=(uint64_t)(z>>64); break; }
@@ -266,6 +272,9 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         case 0x3c: result=b<<(sa+32); write_rd=true; break;
         case 0x3e: result=b>>(sa+32); write_rd=true; break;
         case 0x3f: result=(uint64_t)((int64_t)b>>(sa+32)); write_rd=true; break;
+        case 0x14: result=b<<(a&63u); write_rd=true; break;
+        case 0x16: result=b>>(a&63u); write_rd=true; break;
+        case 0x17: result=(uint64_t)((int64_t)b>>(a&63u)); write_rd=true; break;
         default: take_exception=true; break;
         }
         break;

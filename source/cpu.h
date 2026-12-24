@@ -14,6 +14,8 @@ typedef struct {
     N64TlbEntry tlb[32];
     uint64_t ll_address;
     bool llbit;
+    bool delay_slot;
+    uint64_t branch_pc;
     bool halted;
     uint64_t instructions;
 } N64Cpu;

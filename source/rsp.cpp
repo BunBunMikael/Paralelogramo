@@ -9,7 +9,7 @@
 namespace {
 
 static uint32_t rsp_dmem[DMEM_WORDS];
-static uint32_t rsp_imem[RSP::IMEM_WORDS];
+static uint32_t rsp_imem[IMEM_WORDS];
 static RSP::CPUState rsp_state;
 static bool rsp_active;
 
@@ -90,11 +90,6 @@ static bool rsp_dma(N64Machine *machine, bool dram_to_sp, uint32_t length_regist
     machine->sp_regs[3] = 0x0ff8u;
     machine->sp_regs[4] &= ~0x04u;
     return true;
-}
-
-static inline uint32_t sign_extend_16(uint32_t value)
-{
-    return (uint32_t)(int32_t)(int16_t)value;
 }
 
 static inline int32_t sign_extend_7(uint32_t value)

@@ -476,7 +476,7 @@ static void test_vr4300_cop1_register_transfers(void)
     cpu.gpr[8]=0xffffffff80000300ull;
     n64_cpu_run(&cpu,&machine,4);
     assert((uint32_t)cpu.fpr[2]==0x3f800000u);
-    assert(cpu.gpr[9]==0xffffffff3f800000ull);
+    assert(cpu.gpr[9]==0x000000003f800000ull);
     uint32_t word=0; assert(n64_bus_read32(&machine,0x304u,&word)&&word==0x3f800000u);
     n64_machine_destroy(&machine); rom_unload(&rom); unlink(path);
 }
@@ -1067,10 +1067,12 @@ static void test_vi_line_counter_and_interrupt(void)
     N64Machine machine = {0};
     assert(n64_machine_init(&machine, &rom));
 
-    machine.vi_regs[6] = 2u; /* two scanlines per field for this timing test */
-    n64_machine_advance_cycles(&machine, 2976u);
+    machine.vi_regs[0] = 0x40u; /* Interlaced field timing. */
+    machine.vi_regs[3] = 1u;      /* Interrupt on the first half-line of field 1. */
+    machine.vi_regs[6] = 2u;      /* Small terminal half-line count for this test. */
+    n64_machine_advance_cycles(&machine, 5960u);
     assert(machine.vi_regs[4] == 2u); /* line 1, field 0 */
-    n64_machine_advance_cycles(&machine, 2976u);
+    n64_machine_advance_cycles(&machine, 5960u);
     assert(machine.vi_regs[4] == 1u); /* line 0, field 1 */
     assert(machine.mi_intr & N64_MI_INTR_VI);
 

@@ -25,13 +25,13 @@ Switch application
 
 The frontend should know only how to browse, select a ROM, enter the emulation state, and return when the core stops. It should not own CPU, RSP, RDP, or save-state logic.
 
-## Graphics: ParaLLEl-RDP
+## Graphics: ParaLLEl-RDP + NVK
 
-Use the exact ParaLLEl-RDP revision bundled by ares as the starting point. The dependency is pinned as a Git submodule at `third_party/parallel-rdp`, commit `1cecd042b2619bc505c12bfdc713808386f2b54d`, from https://github.com/Themaister/parallel-rdp. This avoids silently drifting away from the version whose integration we are studying.
+Use the exact ParaLLEl-RDP revision bundled by ares as the starting point. The dependency is pinned as a Git submodule at `third_party/parallel-rdp`, commit `1cecd042b2619bc505c12bfdc713808386f2b54d`, from https://github.com/Themaister/parallel-rdp.
 
-The ares adapter is the integration reference, not ares's emulator core. Reuse its command collection and submission model: gather DPC command words from RDRAM or RSP DMEM (XBUS), preserve incomplete commands, enqueue complete commands in order, synchronize on SyncFull before DP interrupt delivery, forward VI register writes, and use ParaLLEl-RDP scanout. See [the detailed integration notes](parallel-rdp-integration.md) and ares's [Vulkan adapter](https://github.com/ares-emulator/ares/blob/master/ares/n64/vulkan/vulkan.cpp).
+Adapt ares's N64 command-processor integration: DPC command collection from RDRAM or RSP DMEM (XBUS), partial-command preservation, ordered submission, SyncFull timeline synchronization before DP interrupt delivery, VI register forwarding, and ParaLLEl-RDP scanout.
 
-The pinned renderer is Vulkan compute. Horizon/libnx must be proven to expose a compatible Vulkan 1.1 implementation and required shader/storage features before this renderer is linked into the NRO. Do not assume desktop Vulkan support carries over to Switch. If Horizon cannot provide the required API, keep the ParaLLEl-RDP command-processor contract and investigate a Deko3D backend rather than replacing ParaLLEl-RDP with an unrelated renderer.
+**The intended Switch graphics backend is NVK.** The integration must target the NVK Vulkan implementation available on Switch. Validate the exact Vulkan version, compute shader support, storage formats, synchronization primitives, memory import/export, and the renderer's external-memory requirements against the pinned ParaLLEl-RDP revision. Do not redirect this project to Deko3D or replace ParaLLEl-RDP with another renderer. If a required NVK feature is missing, resolve that compatibility gap in the adapter or renderer integration and document the concrete blocker.
 
 Upstream: https://github.com/Themaister/parallel-rdp
 
@@ -45,16 +45,9 @@ Reference: https://github.com/libretro/parallel-rsp
 
 ## Main CPU: VR4300
 
-A separate VR4300 implementation is required. CEN64 is a candidate for code-level evaluation, not an adopted dependency:
+Adapt the VR4300 and the N64 machine implementation from ares into the standalone machine layer. Preserve architectural behavior while replacing ares framework facilities (thread scheduler, memory abstractions, debugger, node system, and platform callbacks) with the project's own bus, event scheduler, and libnx-facing interfaces.
 
-- It is an independent cycle-accurate N64 emulator with a C VR4300 implementation.
-- Its repository is BSD-3-Clause licensed.
-- Its CPU interface accepts a CEN64 bus-controller object, so it is not a drop-in CPU library. Its surrounding bus and platform assumptions would need to be separated.
-- Its current top-level build also expects desktop graphics/audio dependencies and its architecture selection does not establish native AArch64 Horizon support.
-
-Reference: https://github.com/n64dev/cen64
-
-The next CPU-core task is to inspect the VR4300 execution, CP0/CP1, TLB, cache, exception, and bus access code as a unit. Do not copy isolated opcode handlers without preserving their timing and memory semantics. The decision should be based on whether the CPU can be cleanly decoupled from the CEN64 machine bus and compiled by devkitA64.
+The first native C interpreter layer is in `source/cpu.c` and `source/cpu.h`. It is a starting point only; it does not yet implement the complete VR4300. Continue adapting the full ares CPU semantics, including TLB translation, caches, CP0, CP1/FPU, exceptions, and precise branch-delay behavior. Do not switch to CEN64 as the CPU base.
 
 ## Machine bus and scheduler
 
@@ -83,7 +76,7 @@ These should be modeled behind the machine bus instead of implemented as ad-hoc 
 ## Test strategy
 
 1. Keep a reproducible devkitA64 NRO build available, but trigger it manually at substantial milestones rather than on every development commit.
-2. Add host-side tests for pure components where possible. Initial tests now cover ROM byte-order normalization, RDRAM/cartridge bus reads and writes, and MI interrupt-mask behavior.
+2. Add host-side tests for pure components where possible. Tests cover ROM byte-order normalization, RDRAM/cartridge bus access, MI interrupt-mask behavior, and a basic VR4300 integer instruction sequence.
 3. Add public N64 CPU/RSP conformance ROMs before commercial-game testing.
 4. Test RDP conformance independently of full game boot.
 5. Add end-to-end boot tests with a small homebrew ROM before expanding compatibility.

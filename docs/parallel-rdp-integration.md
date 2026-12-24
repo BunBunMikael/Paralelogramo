@@ -23,7 +23,7 @@ The ares integration confirms the intended contract:
 
 This is the integration pattern to adapt. We are not importing ares's N64 core, scheduler, CPU, or frontend.
 
-## Switch platform gate
+## Switch graphics backend
 
 The pinned renderer is a Vulkan compute implementation. Its documented requirements include Vulkan 1.1, 8-bit and 16-bit storage support, and (for the direct-RDRAM integration path) `VK_EXT_external_memory_host`. The extension has a staging-buffer fallback in upstream versions, but that changes the memory-sharing/performance model.
 
@@ -33,7 +33,7 @@ Do not assume that a native Horizon/libnx application has a usable Vulkan 1.1 im
 
 - Source revision pinned to the ares-tested commit.
 - ares's DPC queueing, command-boundary, XBUS, SyncFull, VI register, and scanout logic documented as the adapter reference.
-- No renderer is initialized or linked yet.
+- No renderer is initialized or linked yet. The intended Switch Vulkan provider is NVK; its feature compatibility with this pinned renderer has not yet been established.
 - The current machine still lacks DPC registers, RDP DMA/XBUS command collection, VI registers/timing, and a scheduler. Those interfaces must exist before the renderer can be meaningfully connected.
 - No Switch build or runtime test has been run for this dependency.
 

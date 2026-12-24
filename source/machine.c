@@ -1,5 +1,6 @@
 #include "machine.h"
 #include "rdp_vulkan.h"
+#include "audio.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -442,6 +443,9 @@ static void ai_complete_head(N64Machine *m)
 {
     if (!m->ai_dma_count)
         return;
+    if (m->audio_backend && m->rdram && m->rom)
+        n64_audio_submit_dma(m->audio_backend, m->rdram, m->rdram_size,
+                             dma->address, dma->length, m->ai_regs[4], m->rom->country_code);
     m->ai_dma_head = (uint8_t)((m->ai_dma_head + 1u) & 1u);
     m->ai_dma_count--;
     n64_machine_raise_interrupt(m, N64_MI_INTR_AI);
@@ -862,6 +866,8 @@ void n64_machine_destroy(N64Machine *machine)
     if (!machine) return;
     n64_rdp_vulkan_destroy(machine->rdp_backend);
     machine->rdp_backend = NULL;
+    n64_audio_destroy(machine->audio_backend);
+    machine->audio_backend = NULL;
     free(machine->rdram);
     free(machine->rdp_command_buffer);
     memset(machine, 0, sizeof(*machine));

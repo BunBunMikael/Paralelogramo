@@ -9,6 +9,7 @@
 #include "machine.h"
 #include "rom.h"
 #include "rdp_vulkan.h"
+#include "audio.h"
 #include "rsp.h"
 #include "audio.h"
 #include "vulkan_probe.h"
@@ -298,6 +299,7 @@ int main(int argc, char *argv[])
                         rom_unload(&rom);
                         snprintf(message, sizeof(message), "Could not initialize the VR4300 HLE boot state.");
                     } else {
+                        machine.audio_backend = n64_audio_create();
                         machine.rdp_backend = n64_rdp_vulkan_create(machine.rdram, machine.rdram_size);
                         if (machine.rdp_backend) {
                             for (unsigned vi = 0; vi < 14u; vi++)

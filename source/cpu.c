@@ -132,12 +132,14 @@ bool n64_cpu_boot_hle(N64Cpu *cpu,N64Machine *machine)
     cpu->gpr[7]=0xffffffffa4001f08ull;
     cpu->gpr[29]=0xffffffffa4001ff0ull;
     cpu->gpr[31]=0xffffffffa4001550ull;
+    memset(machine->sp_mem,0,sizeof(machine->sp_mem));
+    memset(machine->sp_regs,0,sizeof(machine->sp_regs));
+    memset(machine->dpc_regs,0,sizeof(machine->dpc_regs));
+    machine->sp_regs[4]=1u; /* SP starts halted until an RSP task is submitted. */
     machine->pif_boot_state=N64_PIF_BOOT_HLE_READY;
     machine->pif_rom_lockout=true;
     machine->pif_reset_enabled=true;
     memset(machine->pif_ram,0,sizeof(machine->pif_ram));
-    machine->pif_ram[0x25]=machine->cic_seed;
-    machine->pif_ram[0x26]=(uint8_t)(machine->cic_model==N64_CIC_UNKNOWN?0:1);
     machine->pif_ram[63]=0;
     return true;
 }

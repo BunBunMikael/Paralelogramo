@@ -1252,9 +1252,11 @@ static void test_pif_controller_read(void)
     assert((int8_t)machine.pif_ram[5] == -12);
     assert((int8_t)machine.pif_ram[6] == 34);
 
-    uint32_t word = 0;
+    uint32_t word = 0, word2 = 0;
     assert(n64_bus_read32(&machine, 0x600u, &word));
-    assert(word == 0x8123f422u);
+    assert(n64_bus_read32(&machine, 0x604u, &word2));
+    assert(word == 0x01040181u);
+    assert(word2 == 0x23f42200u);
 
     /* The CPU can also submit a command by writing PIF RAM directly. */
     assert(n64_bus_write32(&machine, 0x1fc007c0u, 0x01040100u));
@@ -1265,7 +1267,9 @@ static void test_pif_controller_read(void)
     assert(n64_bus_write32(&machine, 0x04800000u, 0x700u));
     assert(n64_bus_write32(&machine, 0x04800004u, 0x1fc007c0u));
     assert(n64_bus_read32(&machine, 0x700u, &word));
-    assert(word == 0x8123f422u);
+    assert(n64_bus_read32(&machine, 0x704u, &word2));
+    assert(word == 0x01040181u);
+    assert(word2 == 0x23f42200u);
 
     n64_machine_destroy(&machine);
     rom_unload(&rom);

@@ -10,6 +10,8 @@ namespace {
 
 static RSP::CPUState rsp_state;
 static bool rsp_active;
+static uint32_t rsp_hi;
+static uint32_t rsp_lo;
 
 static void bind_registers(N64Machine *machine)
 {
@@ -165,6 +167,41 @@ static bool execute_one(N64Machine *machine)
             case 0x2b: result = a < b; write_rd = true; break;
             case 0x0a: if (b == 0) { result = a; write_rd = true; } break;
             case 0x0b: if (b != 0) { result = a; write_rd = true; } break;
+            case 0x10: result = rsp_hi; write_rd = true; break; /* MFHI */
+            case 0x11: rsp_hi = a; break;                       /* MTHI */
+            case 0x12: result = rsp_lo; write_rd = true; break; /* MFLO */
+            case 0x13: rsp_lo = a; break;                       /* MTLO */
+            case 0x18: { /* MULT */
+                int64_t product = (int64_t)(int32_t)a * (int64_t)(int32_t)b;
+                rsp_lo = (uint32_t)product;
+                rsp_hi = (uint32_t)((uint64_t)product >> 32);
+                break;
+            }
+            case 0x19: { /* MULTU */
+                uint64_t product = (uint64_t)a * (uint64_t)b;
+                rsp_lo = (uint32_t)product;
+                rsp_hi = (uint32_t)(product >> 32);
+                break;
+            }
+            case 0x1a: { /* DIV */
+                int32_t dividend = (int32_t)a;
+                int32_t divisor = (int32_t)b;
+                if (!divisor) {
+                    rsp_hi = a;
+                    rsp_lo = dividend < 0 ? 1u : 0xffffffffu;
+                } else if (dividend == INT32_MIN && divisor == -1) {
+                    rsp_hi = 0;
+                    rsp_lo = (uint32_t)INT32_MIN;
+                } else {
+                    rsp_hi = (uint32_t)(dividend % divisor);
+                    rsp_lo = (uint32_t)(dividend / divisor);
+                }
+                break;
+            }
+            case 0x1b: /* DIVU */
+                if (!b) { rsp_hi = a; rsp_lo = 0xffffffffu; }
+                else { rsp_hi = a % b; rsp_lo = a / b; }
+                break;
             default: break;
             }
             break;
@@ -255,6 +292,8 @@ static bool execute_one(N64Machine *machine)
 extern "C" void n64_rsp_reset(void)
 {
     memset(&rsp_state, 0, sizeof(rsp_state));
+    rsp_hi = 0;
+    rsp_lo = 0;
     rsp_active = false;
 }
 

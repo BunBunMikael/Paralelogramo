@@ -75,6 +75,33 @@ int main()
     }
 
     n64_rsp_reset();
+    memset(machine.sp_mem, 0, sizeof(machine.sp_mem));
+    machine.sp_regs[4] = 0;
+    machine.sp_task_pending = true;
+    machine.sp_pc = 0;
+    /* Exercise the scalar HI/LO multiply and divide datapath. */
+    machine.sp_mem[imem + 0] = i_type(0x09, 0, 8, -7);
+    machine.sp_mem[imem + 1] = i_type(0x09, 0, 9, 3);
+    machine.sp_mem[imem + 2] = r_type(8, 9, 0, 0x18); /* mult */
+    machine.sp_mem[imem + 3] = r_type(0, 0, 10, 0x12); /* mflo */
+    machine.sp_mem[imem + 4] = r_type(0, 0, 11, 0x10); /* mfhi */
+    machine.sp_mem[imem + 5] = i_type(0x2b, 0, 10, 0);
+    machine.sp_mem[imem + 6] = i_type(0x2b, 0, 11, 4);
+    machine.sp_mem[imem + 7] = r_type(8, 9, 0, 0x1a); /* div */
+    machine.sp_mem[imem + 8] = r_type(0, 0, 12, 0x12); /* mflo */
+    machine.sp_mem[imem + 9] = r_type(0, 0, 13, 0x10); /* mfhi */
+    machine.sp_mem[imem + 10] = i_type(0x2b, 0, 12, 8);
+    machine.sp_mem[imem + 11] = i_type(0x2b, 0, 13, 12);
+    machine.sp_mem[imem + 12] = 0x0000000du;
+    for (unsigned i = 0; i < 16 && !(machine.sp_regs[4] & 1u); i++)
+        n64_rsp_run_pending(&machine, 1u);
+    uint32_t value = 0;
+    assert(n64_bus_read32(&machine, 0x04000000u, &value) && value == 0xffffffebu);
+    assert(n64_bus_read32(&machine, 0x04000004u, &value) && value == 0xffffffffu);
+    assert(n64_bus_read32(&machine, 0x04000008u, &value) && value == 0xfffffffeu);
+    assert(n64_bus_read32(&machine, 0x0400000cu, &value) && value == 0xffffffffu);
+
+    n64_rsp_reset();
     free(machine.rdram);
     return 0;
 }

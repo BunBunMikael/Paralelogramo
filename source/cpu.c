@@ -380,7 +380,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     else
         c->cp0[CP0_CAUSE] &= ~(1ull<<10);
     uint64_t pending=(c->cp0[CP0_STATUS]&c->cp0[CP0_CAUSE]&0xff00u);
-    if ((c->cp0[CP0_STATUS]&1u) && !(c->cp0[CP0_STATUS]&6u) && pending) {
+    if ((c->cp0[CP0_STATUS]&1u) && !(c->cp0[CP0_STATUS]&6u) && pending && (!c->delay_slot || in_delay_slot)) {
         c->pc=old_pc;
         exception(c,0,0,in_delay_slot,delay_branch_pc);
         return false;

@@ -961,9 +961,14 @@ static void test_vr4300_unaligned_word_access(void)
     cpu.gpr[10]=0xffffffff80000400ull;
     n64_cpu_run(&cpu,&machine,6);
     assert(cpu.gpr[9]==0x22334455u);
-    uint32_t word=0;
-    assert(n64_bus_read32(&machine,0x400u,&word) && word==0x00223344u);
-    assert(n64_bus_read32(&machine,0x404u,&word) && word==0x55000000u);
+    uint32_t word=0, word2=0;
+    bool read0=n64_bus_read32(&machine,0x400u,&word);
+    bool read1=n64_bus_read32(&machine,0x404u,&word2);
+    fprintf(stderr,"SWL/SWR debug: gpr9=%016llx instructions=%llu reads=%d/%d words=%08x/%08x\\n",
+            (unsigned long long)cpu.gpr[9],(unsigned long long)cpu.instructions,
+            read0,read1,word,word2);
+    assert(read0 && word==0x00223344u);
+    assert(read1 && word2==0x55000000u);
 
     n64_machine_destroy(&machine);
     rom_unload(&rom);

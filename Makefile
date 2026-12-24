@@ -11,7 +11,7 @@ TARGET      := paralelogramo
 BUILD       := build
 SOURCES     := source
 DATA        := data
-INCLUDES    := include third_party/parallel-rsp third_party/parallel-rsp/arch/simd/rsp
+INCLUDES    := include third_party/parallel-rsp third_party/parallel-rsp/arch/simd/rsp third_party/parallel-rdp/parallel-rdp third_party/parallel-rdp/Granite/vulkan third_party/parallel-rdp/Granite/vulkan/texture third_party/parallel-rdp/Granite/util third_party/parallel-rdp/Granite/third_party/volk
 
 APP_TITLE   := Paralelogramo
 APP_AUTHOR  := BunBunMikael
@@ -21,22 +21,22 @@ ARCH := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 
 CFLAGS   := -g -Wall -Wextra -O2 -ffunction-sections -fdata-sections $(ARCH)
 CFLAGS   += $(INCLUDE) -D__SWITCH__
-CXXFLAGS := $(CFLAGS) -fno-rtti -fno-exceptions
+CXXFLAGS := $(CFLAGS) -fno-rtti -fno-exceptions -pthread -fwrapv -Wno-unused-parameter -Wno-missing-field-initializers -include $(TOPDIR)/source/volk_rename.h
 ASFLAGS  := -g $(ARCH)
 LDFLAGS  = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS    := -lvulkan -lnx -lm -lstdc++ -lelf -lexpat -lz -lzstd -ldl -lrt -lutil
+LIBS    := -lvulkan -lnx -lm -lstdc++ -lelf -lexpat -lz -lzstd -ldl -lrt -lutil -pthread
 LIBDIRS := $(PORTLIBS) $(LIBNX)
 
 ifneq ($(BUILD),$(notdir $(CURDIR)))
 
 export OUTPUT := $(CURDIR)/$(TARGET)
 export TOPDIR := $(CURDIR)
-export VPATH := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) $(foreach dir,$(DATA),$(CURDIR)/$(dir)) $(CURDIR)/third_party/parallel-rsp/rsp $(CURDIR)/third_party/parallel-rsp/arch/simd/rsp
+export VPATH := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) $(foreach dir,$(DATA),$(CURDIR)/$(dir)) $(CURDIR)/third_party/parallel-rsp/rsp $(CURDIR)/third_party/parallel-rsp/arch/simd/rsp $(CURDIR)/third_party/parallel-rdp/parallel-rdp $(CURDIR)/third_party/parallel-rdp/Granite/vulkan $(CURDIR)/third_party/parallel-rdp/Granite/vulkan/texture $(CURDIR)/third_party/parallel-rdp/Granite/util $(CURDIR)/third_party/parallel-rdp/Granite/third_party/volk
 export DEPSDIR := $(CURDIR)/$(BUILD)
 
 CFILES   := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
-CPPFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp))) vfunctions.cpp rsp_core.cpp ls.cpp cp0.cpp cp2.cpp reciprocal.cpp
+CPPFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp))) vfunctions.cpp rsp_core.cpp ls.cpp cp0.cpp cp2.cpp reciprocal.cpp command_ring.cpp rdp_device.cpp rdp_dump_write.cpp rdp_renderer.cpp video_interface.cpp buffer.cpp buffer_pool.cpp command_buffer.cpp command_pool.cpp context.cpp cookie.cpp descriptor_set.cpp device.cpp event_manager.cpp fence.cpp fence_manager.cpp image.cpp indirect_layout.cpp memory_allocator.cpp pipeline_event.cpp query_pool.cpp render_pass.cpp sampler.cpp semaphore.cpp semaphore_manager.cpp shader.cpp texture_format.cpp arena_allocator.cpp logging.cpp thread_id.cpp aligned_alloc.cpp timer.cpp timeline_trace_file.cpp environment.cpp thread_name.cpp
 SFILES   := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 BINFILES := $(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
 

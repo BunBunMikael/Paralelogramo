@@ -9,7 +9,7 @@ The first NRO intended for actual game testing is a functional integration miles
 
 ## Required for the first test build
 
-- [ ] **VR4300:** complete ares-derived CPU behavior needed for boot and game execution: integer ISA, CP0, TLB, caches, exceptions, branch-delay precision, COP1/FPU and interrupt handling.
+- [ ] **VR4300:** complete ares-derived CPU behavior needed for boot and game execution: integer ISA, CP0, TLB, caches, precise exceptions/branch-delay behavior, full COP1/FPU arithmetic and conversion semantics, and interrupt handling. Current progress includes partial integer execution, basic TLB operations, BD/EPC exception tracking, and initial COP1 transfers only.
 - [x] **Boot path (HLE foundation):** header entry-point handoff, first cartridge code block copy, initial CPU boot registers, common IPL3 CRC-based CIC identification, and CIC-6105 PIF challenge transform are implemented. This bypasses original PIF ROM/IPL3 execution and checksum validation; unknown CICs use a 6102-style fallback. It is not yet frontend-integrated or build-verified.
 - [ ] **RSP:** integrate ParaLLEl-RSP with the N64 SP state, DMEM/IMEM, DMA, CP0 register callbacks, interrupt/break behavior and a Switch-compatible execution-memory strategy.
 - [ ] **RDP:** integrate the pinned ParaLLEl-RDP command processor; DPC RDRAM/XBUS collection, partial command retention, command ordering, SyncFull timeline/DP interrupt, and VI register feed.
@@ -24,6 +24,6 @@ The first NRO intended for actual game testing is a functional integration miles
 
 ## Current progress snapshot
 
-Implemented foundations: SD browser, ROM loader and byte-order normalization, base 4 MiB RDRAM, cartridge reads, preliminary MI/SP/DP/VI/AI/PI/SI register/DMA models and initial RI/RDRAM register access, partial VR4300 integer interpreter with initial 32-entry TLB translation and CP0 TLB operations, HLE boot bypass with common IPL3 CIC identification and CIC-6105 PIF challenge handling, basic Joybus controller status/read with separate parse/execute phases and Switch controller mapping.
+Implemented foundations: SD browser, ROM loader and byte-order normalization, base 4 MiB RDRAM, cartridge reads, preliminary MI/SP/DP/VI/AI/PI/SI register/DMA models and initial RI/RDRAM register access, partial VR4300 integer interpreter with initial 32-entry TLB translation and CP0 TLB operations, branch-delay-aware BD/EPC exception entry, and initial COP1 register/memory transfers, HLE boot bypass with common IPL3 CIC identification and CIC-6105 PIF challenge handling, basic Joybus controller status/read with separate parse/execute phases and Switch controller mapping.
 
-Not yet a bootable emulator: the VR4300/HLE boot API is not connected to the frontend; the HLE bypass does not execute or validate the original PIF ROM/IPL3 sequence; CPU/TLB/FPU/cache behavior is incomplete; ParaLLEl-RSP and ParaLLEl-RDP are not integrated; NVK compatibility is not validated; VI scanout and audio playback are absent. The first test build is therefore not ready.
+Not yet a bootable emulator: the VR4300/HLE boot API is not connected to the frontend; the HLE bypass does not execute or validate the original PIF ROM/IPL3 sequence; CPU/TLB/FPU/cache behavior is incomplete (COP1 arithmetic and conversions are still absent); ParaLLEl-RSP and ParaLLEl-RDP are not integrated; NVK compatibility is not validated; VI scanout and audio playback are absent. The first test build is therefore not ready.

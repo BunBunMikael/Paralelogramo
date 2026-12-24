@@ -137,6 +137,34 @@ int main()
     }
 
     n64_rsp_reset();
+    memset(machine.sp_mem, 0, sizeof(machine.sp_mem));
+    machine.sp_regs[4] = 0;
+    machine.sp_task_pending = true;
+    machine.sp_pc = 0;
+    /* MTC2/MFC2, CTC2/CFC2, including odd-byte element transfers. */
+    machine.sp_mem[imem + 0] = i_type(0x09, 0, 8, 0x1234);
+    machine.sp_mem[imem + 1] = (0x12u << 26) | (4u << 21) | (8u << 16) | (1u << 11);
+    machine.sp_mem[imem + 2] = (0x12u << 26) | (0u << 21) | (9u << 16) | (1u << 11);
+    machine.sp_mem[imem + 3] = i_type(0x2b, 0, 9, 0x20);
+    machine.sp_mem[imem + 4] = i_type(0x09, 0, 10, 3);
+    machine.sp_mem[imem + 5] = (0x12u << 26) | (6u << 21) | (10u << 16);
+    machine.sp_mem[imem + 6] = (0x12u << 26) | (2u << 21) | (11u << 16);
+    machine.sp_mem[imem + 7] = i_type(0x2b, 0, 11, 0x24);
+    machine.sp_mem[imem + 8] = i_type(0x09, 0, 12, 0xabcd);
+    machine.sp_mem[imem + 9] = (0x12u << 26) | (4u << 21) | (12u << 16) |
+                               (1u << 11) | (1u << 7);
+    machine.sp_mem[imem + 10] = (0x12u << 26) | (0u << 21) | (13u << 16) |
+                                (1u << 11) | (1u << 7);
+    machine.sp_mem[imem + 11] = i_type(0x2b, 0, 13, 0x28);
+    machine.sp_mem[imem + 12] = 0x0000000du;
+    for (unsigned i = 0; i < 16 && !(machine.sp_regs[4] & 1u); i++)
+        n64_rsp_run_pending(&machine, 1u);
+    assert((machine.sp_regs[4] & 0x03u) == 0x03u);
+    assert(n64_bus_read32(&machine, 0x04000020u, &value) && value == 0x00001234u);
+    assert(n64_bus_read32(&machine, 0x04000024u, &value) && value == 0x00000003u);
+    assert(n64_bus_read32(&machine, 0x04000028u, &value) && value == 0xffffabcdu);
+
+    n64_rsp_reset();
     free(machine.rdram);
     return 0;
 }

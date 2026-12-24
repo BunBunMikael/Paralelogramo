@@ -22,7 +22,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
       - name: Initialize the portable RSP dependency only
-        run: git submodule update --init third_party/parallel-rsp
+        run: |
+          git submodule update --init third_party/parallel-rsp
+          # The interpreter path does not use GNU Lightning's nested submodule.
+          git -C third_party/parallel-rsp update-index --force-remove lightning/gnulib
       - name: Run portable regression suite
         run: make -C tests test
 
@@ -60,7 +63,7 @@ jobs:
           retention-days: 7
 
   build-nro:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[switch-build]'))
     name: Build Switch NRO
     needs: build-nvk
     runs-on: ubuntu-latest
@@ -79,6 +82,8 @@ jobs:
       - name: Initialize only the emulator's required submodules
         run: |
           git submodule update --init third_party/parallel-rdp third_party/parallel-rsp
+          # The interpreter path does not use GNU Lightning's nested submodule.
+          git -C third_party/parallel-rsp update-index --force-remove lightning/gnulib
           git -C third_party/parallel-rdp submodule update --init Granite
           git -C third_party/parallel-rdp/Granite submodule update --init third_party/volk
       - name: Download NVK SDK

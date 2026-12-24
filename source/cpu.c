@@ -763,6 +763,25 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         if(!write_mem(c,m,address,n,value,&exc)){take_exception=true;bad=address;}
         break;
     }
+    case 0x1a: case 0x1b: { /* LDL / LDR */
+        uint64_t aligned = address & ~7ull, memory = 0;
+        unsigned fault = 4;
+        if (!read_mem(c, m, aligned, 8, &memory, &fault)) {
+            take_exception = true; exc = fault; bad = address; break;
+        }
+        unsigned k = (unsigned)(address & 7u);
+        if (op == 0x1a) {
+            unsigned shift = k * 8u;
+            uint64_t preserve = shift ? ((1ull << shift) - 1ull) : 0ull;
+            result = (memory << shift) | (b & preserve);
+        } else {
+            unsigned shift = (7u - k) * 8u;
+            uint64_t preserve = k == 7u ? 0ull : (~0ull << ((k + 1u) * 8u));
+            result = (memory >> shift) | (b & preserve);
+        }
+        write_rt = true;
+        break;
+    }
     case 0x20: case 0x24: case 0x30: {
         unsigned n=(op==0x20||op==0x24)?1:4;
         if (!read_mem(c,m,address,n,&result,&exc)) {take_exception=true;bad=address;break;}
@@ -808,6 +827,38 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         else if (fn==0x04) { unsigned pos=SA(ins), size=RD(ins)+1; uint64_t mask=size>=64?~0ull:((1ull<<size)-1); uint32_t v=(uint32_t)((b&mask)<<pos); if(!n64_bus_write32(m,(uint32_t)address,v)){take_exception=true;exc=5;bad=address;} }
         else take_exception=true;
         break;
+    case 0x2c: case 0x2d: { /* SDL / SDR */
+        uint64_t aligned = address & ~7ull, memory = 0;
+        uint32_t physical = 0;
+        int translation = translate_address(c, aligned, true, &physical);
+        if (translation <= 0) {
+            unsigned store_fault = 7;
+            if (!write_mem(c, m, aligned, 8, 0, &store_fault)) {
+                take_exception = true; exc = store_fault; bad = address;
+            }
+            break;
+        }
+        unsigned fault = 4;
+        if (!read_mem(c, m, aligned, 8, &memory, &fault)) {
+            take_exception = true; exc = fault; bad = address; break;
+        }
+        unsigned k = (unsigned)(address & 7u);
+        uint64_t merged;
+        if (op == 0x2c) {
+            unsigned shift = k * 8u;
+            uint64_t store_mask = ~0ull >> shift;
+            merged = (memory & ~store_mask) | (b >> shift);
+        } else {
+            unsigned shift = (7u - k) * 8u;
+            uint64_t store_mask = ~0ull << shift;
+            merged = (memory & ~store_mask) | (b << shift);
+        }
+        unsigned store_fault = 7;
+        if (!write_mem(c, m, aligned, 8, merged, &store_fault)) {
+            take_exception = true; exc = store_fault; bad = address;
+        }
+        break;
+    }
     case 0x28: case 0x29: case 0x2b: case 0x3f:
         if (!write_mem(c,m,address,op==0x28?1:op==0x29?2:op==0x2b?4:8,b,&exc)) {take_exception=true;bad=address;}
         break;

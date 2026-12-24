@@ -1,0 +1,49 @@
+#include <cassert>
+#include <cstdint>
+#include <cstdlib>
+
+#include "machine.h"
+#include "rsp.h"
+
+static uint32_t i_type(unsigned op, unsigned rs, unsigned rt, int imm)
+{
+    return (op << 26) | (rs << 21) | (rt << 16) | (uint16_t)imm;
+}
+
+static uint32_t r_type(unsigned rs, unsigned rt, unsigned rd, unsigned fn)
+{
+    return (rs << 21) | (rt << 16) | (rd << 11) | fn;
+}
+
+int main()
+{
+    N64Machine machine = {};
+    machine.rdram = (uint8_t *)calloc(1, N64_RDRAM_BASE_SIZE);
+    assert(machine.rdram);
+    machine.rdram_size = N64_RDRAM_BASE_SIZE;
+    machine.sp_regs[4] = 0;
+    machine.sp_task_pending = true;
+    machine.sp_pc = 0;
+
+    /* ADDIU r8,1; BEQ r8,r8,+2; delay-slot ADDIU r9,2;
+     * skipped ADDIU r9,99; ADDU r10,r8,r9; SW r10,0(r0); BREAK. */
+    machine.sp_mem[0] = i_type(0x09, 0, 8, 1);
+    machine.sp_mem[1] = i_type(0x04, 8, 8, 2);
+    machine.sp_mem[2] = i_type(0x09, 0, 9, 2);
+    machine.sp_mem[3] = i_type(0x09, 0, 9, 99);
+    machine.sp_mem[4] = r_type(8, 9, 10, 0x21);
+    machine.sp_mem[5] = i_type(0x2b, 0, 10, 0);
+    machine.sp_mem[6] = 0x0000000du;
+
+    for (unsigned i = 0; i < 8 && !(machine.sp_regs[4] & 1u); i++)
+        n64_rsp_run_pending(&machine, 1u);
+
+    uint32_t result = 0;
+    assert((machine.sp_regs[4] & 0x03u) == 0x03u);
+    assert(n64_bus_read32(&machine, 0x04000000u, &result));
+    assert(result == 3u);
+
+    n64_rsp_reset();
+    free(machine.rdram);
+    return 0;
+}

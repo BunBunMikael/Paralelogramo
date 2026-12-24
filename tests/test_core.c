@@ -775,7 +775,7 @@ static void test_vr4300_unaligned_64bit_memory_ops(void)
     assert(cpu.gpr[9] == 0xaabb010203040506ull);
 
     assert(n64_bus_write64(&machine, 0x300u, 0xaabbccddeeff0011ull));
-    cpu.gpr[8] = 0x301u;
+    cpu.gpr[8] = 0xffffffff80000301ull;
     cpu.gpr[9] = 0x1122334455667788ull;
     assert(n64_cpu_step(&cpu, &machine));
     uint64_t value = 0;
@@ -783,7 +783,7 @@ static void test_vr4300_unaligned_64bit_memory_ops(void)
     assert(value == 0xaa11223344556677ull);
 
     assert(n64_bus_write64(&machine, 0x300u, 0xaabbccddeeff0011ull));
-    cpu.gpr[8] = 0x305u;
+    cpu.gpr[8] = 0xffffffff80000305ull;
     cpu.gpr[9] = 0x1122334455667788ull;
     assert(n64_cpu_step(&cpu, &machine));
     assert(n64_bus_read64(&machine, 0x300u, &value));

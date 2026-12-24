@@ -63,6 +63,28 @@ static void draw_rom_info(const RomImage *rom, const char *message)
     printf("\nB: unload ROM and return to browser   +: exit\n");
 }
 
+static void update_controller(N64Machine *machine, u64 buttons, PadState *pad)
+{
+    uint16_t mapped = 0;
+    if (buttons & HidNpadButton_A) mapped |= 0x8000u;
+    if (buttons & HidNpadButton_B) mapped |= 0x4000u;
+    if (buttons & HidNpadButton_ZL) mapped |= 0x2000u;
+    if (buttons & HidNpadButton_Plus) mapped |= 0x1000u;
+    if (buttons & HidNpadButton_Up) mapped |= 0x0800u;
+    if (buttons & HidNpadButton_Down) mapped |= 0x0400u;
+    if (buttons & HidNpadButton_Left) mapped |= 0x0200u;
+    if (buttons & HidNpadButton_Right) mapped |= 0x0100u;
+    if (buttons & HidNpadButton_L) mapped |= 0x0020u;
+    if (buttons & HidNpadButton_R) mapped |= 0x0010u;
+    if (buttons & HidNpadButton_X) mapped |= 0x0008u;
+    if (buttons & HidNpadButton_Y) mapped |= 0x0002u;
+
+    HidAnalogStickState stick = padGetStickPos(pad, 0);
+    machine->controller[0].buttons = mapped;
+    machine->controller[0].stick_x = (int8_t)(stick.x / 256);
+    machine->controller[0].stick_y = (int8_t)(stick.y / 256);
+}
+
 static void move_selection(Browser *browser, int direction)
 {
     if (!browser->count)
@@ -117,7 +139,10 @@ int main(int argc, char *argv[])
         message[0] = '\0';
 
         padUpdate(&pad);
+        u64 buttons = padGetButtons(&pad);
         u64 down = padGetButtonsDown(&pad);
+        if (rom_loaded)
+            update_controller(&machine, buttons, &pad);
 
         if (down & HidNpadButton_Plus)
             break;

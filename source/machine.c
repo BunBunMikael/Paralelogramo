@@ -98,14 +98,64 @@ static bool sp_dma(N64Machine *m, bool dram_to_sp, uint32_t length_reg)
     return true;
 }
 
+static void pif_process_joybus(N64Machine *m)
+{
+    if (!(m->pif_ram[63] & 0x01u))
+        return;
+
+    unsigned offset = 0;
+    unsigned channel = 0;
+    while (channel < 5 && offset < 63) {
+        uint8_t send = m->pif_ram[offset++];
+        if (send == 0xfeu) break;
+        if (send == 0xffu) continue;
+        if (send == 0x00u || send == 0xfdu) { channel++; continue; }
+
+        unsigned header = offset - 1u;
+        if (offset >= 63) break;
+        uint8_t recv = m->pif_ram[offset++];
+        unsigned send_len = send & 0x3fu;
+        unsigned recv_len = recv & 0x3fu;
+        unsigned input = offset;
+        unsigned output = offset + send_len;
+        if (input + send_len > 63 || output + recv_len > 63) break;
+
+        bool valid = false;
+        if (channel < 4 && send_len >= 1 && recv_len) {
+            uint8_t command = m->pif_ram[input];
+            N64ControllerState *pad = &m->controller[channel];
+            if (command == 0x00u && recv_len >= 3) {
+                m->pif_ram[output + 0] = 0x05u;
+                m->pif_ram[output + 1] = 0x00u;
+                m->pif_ram[output + 2] = 0x02u;
+                valid = true;
+            } else if (command == 0x01u && recv_len >= 4) {
+                m->pif_ram[output + 0] = (uint8_t)(pad->buttons >> 8);
+                m->pif_ram[output + 1] = (uint8_t)pad->buttons;
+                m->pif_ram[output + 2] = (uint8_t)pad->stick_x;
+                m->pif_ram[output + 3] = (uint8_t)pad->stick_y;
+                valid = true;
+            }
+        }
+
+        if (!valid)
+            m->pif_ram[header + 1u] = (uint8_t)(0x80u | recv);
+        offset = output + recv_len;
+        channel++;
+    }
+    m->pif_ram[63] &= (uint8_t)~0x01u;
+}
+
 static void si_dma(N64Machine *m, bool dram_to_pif)
 {
     uint32_t dram = m->si_regs[0] & 0x00fffff8u;
     if (dram <= m->rdram_size && 64u <= m->rdram_size - dram) {
-        if (dram_to_pif)
+        if (dram_to_pif) {
             memcpy(m->pif_ram, m->rdram + dram, N64_PIF_RAM_SIZE);
-        else
+            pif_process_joybus(m);
+        } else {
             memcpy(m->rdram + dram, m->pif_ram, N64_PIF_RAM_SIZE);
+        }
         n64_machine_raise_interrupt(m, N64_MI_INTR_SI);
     }
     m->si_regs[6] = 0; /* SI_STATUS: DMA complete */

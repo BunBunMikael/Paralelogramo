@@ -22,6 +22,12 @@ typedef enum {
 } N64MiInterrupt;
 
 typedef struct {
+    uint16_t buttons;
+    int8_t stick_x;
+    int8_t stick_y;
+} N64ControllerState;
+
+typedef struct {
     uint32_t address;
     uint32_t length;
     uint64_t cycles_remaining;
@@ -45,6 +51,7 @@ typedef struct {
     uint32_t pi_regs[13];
     uint32_t si_regs[8];
     uint8_t pif_ram[N64_PIF_RAM_SIZE];
+    N64ControllerState controller[4];
 
     /* Shared device timeline; the CPU core advances this after each block. */
     uint64_t cycles;

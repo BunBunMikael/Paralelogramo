@@ -27,13 +27,14 @@ int main()
 
     /* ADDIU r8,1; BEQ r8,r8,+2; delay-slot ADDIU r9,2;
      * skipped ADDIU r9,99; ADDU r10,r8,r9; SW r10,0(r0); BREAK. */
-    machine.sp_mem[0] = i_type(0x09, 0, 8, 1);
-    machine.sp_mem[1] = i_type(0x04, 8, 8, 2);
-    machine.sp_mem[2] = i_type(0x09, 0, 9, 2);
-    machine.sp_mem[3] = i_type(0x09, 0, 9, 99);
-    machine.sp_mem[4] = r_type(8, 9, 10, 0x21);
-    machine.sp_mem[5] = i_type(0x2b, 0, 10, 0);
-    machine.sp_mem[6] = 0x0000000du;
+    const unsigned imem = 0x1000u / sizeof(uint32_t);
+    machine.sp_mem[imem + 0] = i_type(0x09, 0, 8, 1);
+    machine.sp_mem[imem + 1] = i_type(0x04, 8, 8, 2);
+    machine.sp_mem[imem + 2] = i_type(0x09, 0, 9, 2);
+    machine.sp_mem[imem + 3] = i_type(0x09, 0, 9, 99);
+    machine.sp_mem[imem + 4] = r_type(8, 9, 10, 0x21);
+    machine.sp_mem[imem + 5] = i_type(0x2b, 0, 10, 0);
+    machine.sp_mem[imem + 6] = 0x0000000du;
 
     for (unsigned i = 0; i < 8 && !(machine.sp_regs[4] & 1u); i++)
         n64_rsp_run_pending(&machine, 1u);
@@ -42,6 +43,36 @@ int main()
     assert((machine.sp_regs[4] & 0x03u) == 0x03u);
     assert(n64_bus_read32(&machine, 0x04000000u, &result));
     assert(result == 3u);
+
+    n64_rsp_reset();
+
+    /* A 16-byte SP DMA beginning at DMEM+0xff8 must wrap within DMEM,
+     * rather than silently truncating at the 4 KiB bank boundary. */
+    memset(machine.sp_mem, 0, sizeof(machine.sp_mem));
+    memset(machine.rdram, 0, machine.rdram_size);
+    for (unsigned i = 0; i < 16; i++)
+        machine.rdram[0x100u + i] = (uint8_t)(0xa0u + i);
+    machine.sp_regs[4] = 0;
+    machine.sp_task_pending = true;
+    machine.sp_pc = 0;
+    machine.sp_mem[imem + 0] = i_type(0x09, 0, 8, 0x0ff8);
+    machine.sp_mem[imem + 1] = (0x10u << 26) | (4u << 21) | (8u << 16) | (0u << 11); /* MTC0 SP_MEM_ADDR */
+    machine.sp_mem[imem + 2] = i_type(0x09, 0, 9, 0x100);
+    machine.sp_mem[imem + 3] = (0x10u << 26) | (4u << 21) | (9u << 16) | (1u << 11); /* MTC0 SP_DRAM_ADDR */
+    machine.sp_mem[imem + 4] = i_type(0x09, 0, 10, 8);
+    machine.sp_mem[imem + 5] = (0x10u << 26) | (4u << 21) | (10u << 16) | (2u << 11); /* MTC0 SP_RD_LEN */
+    machine.sp_mem[imem + 6] = 0x0000000du;
+    for (unsigned i = 0; i < 16 && !(machine.sp_regs[4] & 1u); i++)
+        n64_rsp_run_pending(&machine, 1u);
+    assert((machine.sp_regs[4] & 1u) != 0);
+    for (unsigned i = 0; i < 16; i++) {
+        uint8_t value = 0;
+        uint32_t address = 0x04000ff8u + i;
+        if (address >= 0x04001000u)
+            address -= 0x1000u;
+        assert(n64_bus_read8(&machine, address, &value));
+        assert(value == (uint8_t)(0xa0u + i));
+    }
 
     n64_rsp_reset();
     free(machine.rdram);

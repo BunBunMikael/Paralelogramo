@@ -102,7 +102,7 @@ extern "C" void n64_rdp_vulkan_begin_frame(void *opaque)
         backend->processor->begin_frame_context();
 }
 
-extern "C" const uint8_t *n64_rdp_vulkan_scanout(void *opaque, int field,
+extern "C" const uint8_t *n64_rdp_vulkan_scanout(void *opaque, uint32_t current_line,
                                                   unsigned *width, unsigned *height)
 {
     auto *backend = static_cast<N64RdpVulkan *>(opaque);
@@ -110,7 +110,7 @@ extern "C" const uint8_t *n64_rdp_vulkan_scanout(void *opaque, int field,
     if (height) *height = 0;
     if (!backend || !backend->processor || !width || !height)
         return nullptr;
-    backend->processor->set_vi_register(RDP::VIRegister::VCurrentLine, field ? 1u : 0u);
+    backend->processor->set_vi_register(RDP::VIRegister::VCurrentLine, current_line);
     backend->processor->scanout_sync(backend->pixels, *width, *height);
     if (backend->pixels.empty() || !*width || !*height)
         return nullptr;

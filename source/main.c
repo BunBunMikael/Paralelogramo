@@ -228,7 +228,7 @@ int main(int argc, char *argv[])
                 if (machine.rdp_backend) {
                     unsigned width = 0, height = 0;
                     const uint8_t *rgba = n64_rdp_vulkan_scanout(
-                        machine.rdp_backend, (machine.vi_regs[4] & 1u) != 0, &width, &height);
+                        machine.rdp_backend, machine.vi_regs[4], &width, &height);
                     if (rgba)
                         present_rgba_frame(rgba, width, height);
                 }

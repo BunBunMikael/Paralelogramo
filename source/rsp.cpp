@@ -30,8 +30,6 @@ static bool rsp_dma(N64Machine *machine, bool dram_to_sp, uint32_t length_regist
     uint32_t length = ((length_register & 0x0fffu) + 1u + 7u) & ~7u;
     uint32_t count = ((length_register >> 12) & 0xffu) + 1u;
     uint32_t skip = (length_register >> 20) & 0x0fffu;
-    if (length > 0x1000u - (mem & 0x0fffu))
-        length = 0x1000u - (mem & 0x0fffu);
 
     machine->sp_regs[4] |= 0x04u;
     for (uint32_t row = 0; row < count; row++) {

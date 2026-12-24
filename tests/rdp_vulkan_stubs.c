@@ -16,9 +16,9 @@ void n64_rdp_vulkan_set_vi_register(void *backend, unsigned index, uint32_t valu
     (void)backend; (void)index; (void)value;
 }
 void n64_rdp_vulkan_begin_frame(void *backend) { (void)backend; }
-const uint8_t *n64_rdp_vulkan_scanout(void *backend, int field, unsigned *width, unsigned *height)
+const uint8_t *n64_rdp_vulkan_scanout(void *backend, uint32_t current_line, unsigned *width, unsigned *height)
 {
-    (void)backend; (void)field;
+    (void)backend; (void)current_line;
     if (width) *width = 0;
     if (height) *height = 0;
     return 0;

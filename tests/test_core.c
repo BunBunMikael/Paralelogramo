@@ -258,6 +258,42 @@ static void test_vr4300_integer_execution(void)
     unlink(path);
 }
 
+
+static void test_pif_controller_read(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    machine.controller[0].buttons = 0x8123u;
+    machine.controller[0].stick_x = -12;
+    machine.controller[0].stick_y = 34;
+    assert(n64_bus_write32(&machine, 0x500u, 0x01040000u));
+    assert(n64_bus_write32(&machine, 0x504u, 0u));
+    assert(n64_bus_write32(&machine, 0x53cu, 0x00000001u));
+    assert(n64_bus_write32(&machine, 0x04800000u, 0x500u));
+    assert(n64_bus_write32(&machine, 0x04800010u, 0x1fc007c0u));
+    assert(machine.pif_ram[3] == 0x81u);
+    assert(machine.pif_ram[4] == 0x23u);
+    assert((int8_t)machine.pif_ram[5] == -12);
+    assert((int8_t)machine.pif_ram[6] == 34);
+    assert((machine.pif_ram[63] & 1u) == 0);
+
+    assert(n64_bus_write32(&machine, 0x04800000u, 0x600u));
+    assert(n64_bus_write32(&machine, 0x04800004u, 0x1fc007c0u));
+    uint32_t word = 0;
+    assert(n64_bus_read32(&machine, 0x600u, &word));
+    assert(word == 0x8100u * 0x10000u + 0x2300u); /* first two PIF response bytes */
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 int main(void)
 {
     test_rom_byte_orders();
@@ -266,6 +302,7 @@ int main(void)
     test_sp_and_si_dma();
     test_vi_and_ai_timing();
     test_vr4300_integer_execution();
+    test_pif_controller_read();
     puts("Paralelogramo core tests passed.");
     return 0;
 }

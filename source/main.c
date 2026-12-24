@@ -76,10 +76,15 @@ static void update_controller(N64Machine *machine, u64 buttons, PadState *pad)
     if (buttons & HidNpadButton_Right) mapped |= 0x0100u;
     if (buttons & HidNpadButton_L) mapped |= 0x0020u;
     if (buttons & HidNpadButton_R) mapped |= 0x0010u;
-    if (buttons & HidNpadButton_X) mapped |= 0x0008u;
-    if (buttons & HidNpadButton_Y) mapped |= 0x0002u;
+    if (buttons & HidNpadButton_X) mapped |= 0x0001u;
+    if (buttons & HidNpadButton_Y) mapped |= 0x0004u;
 
     HidAnalogStickState stick = padGetStickPos(pad, 0);
+    HidAnalogStickState cstick = padGetStickPos(pad, 1);
+    if (cstick.y > 12000) mapped |= 0x0008u;
+    if (cstick.y < -12000) mapped |= 0x0004u;
+    if (cstick.x < -12000) mapped |= 0x0002u;
+    if (cstick.x > 12000) mapped |= 0x0001u;
     machine->controller[0].buttons = mapped;
     machine->controller[0].stick_x = (int8_t)(stick.x / 256);
     machine->controller[0].stick_y = (int8_t)(stick.y / 256);

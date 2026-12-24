@@ -827,7 +827,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         if (!write_mem(c,m,address,op==0x28?1:op==0x29?2:op==0x2b?4:8,b,&exc)) {take_exception=true;bad=address;}
         break;
     case 0x2a: case 0x2e: { /* SWL/SWR */
-        uint32_t base=(uint32_t)address&~3u, offset=(uint32_t)address&3u;
+        uint64_t base=address&~3ull; unsigned offset=(unsigned)address&3u;
         for(unsigned i=(op==0x2a?offset:0u);i<=(op==0x2a?3u:offset);i++){
             unsigned shift=op==0x2a?24u-(i-offset)*8u:(offset-i)*8u;
             unsigned fault=5;

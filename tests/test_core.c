@@ -339,6 +339,34 @@ static void test_vr4300_variable_doubleword_shifts(void)
 }
 
 
+static void test_vr4300_eret_error_level_and_exception_level(void)
+{
+    uint8_t bytes[0x80] = {0x80,0x37,0x12,0x40};
+    char path[64]; write_temp_rom(bytes,sizeof(bytes),path);
+    RomImage rom={0}; assert(rom_load(&rom,path));
+    N64Machine machine={0}; assert(n64_machine_init(&machine,&rom));
+    const uint32_t eret=0x42000018u;
+    assert(n64_bus_write32(&machine,0x100u,eret));
+    N64Cpu cpu; n64_cpu_reset(&cpu);
+    cpu.pc=0xffffffff80000100ull;cpu.next_pc=cpu.pc+4;
+    cpu.cp0[12]|=1ull<<2;
+    cpu.cp0[30]=0xffffffff80002000ull;
+    assert(n64_cpu_step(&cpu,&machine));
+    assert(cpu.pc==0xffffffff80002000ull);
+    assert(!(cpu.cp0[12]&(1ull<<2)));
+    assert(cpu.cp0[12]&(1ull<<1)); /* ERL return does not clear EXL. */
+
+    cpu.pc=0xffffffff80000100ull;cpu.next_pc=cpu.pc+4;
+    cpu.cp0[12]&=~(1ull<<2);
+    cpu.cp0[12]|=1ull<<1;
+    cpu.cp0[14]=0xffffffff80003000ull;
+    assert(n64_cpu_step(&cpu,&machine));
+    assert(cpu.pc==0xffffffff80003000ull);
+    assert(!(cpu.cp0[12]&(1ull<<1)));
+    n64_machine_destroy(&machine);rom_unload(&rom);unlink(path);
+}
+
+
 static void test_vr4300_cop1_register_transfers(void)
 {
     uint8_t bytes[0x80] = {0x80,0x37,0x12,0x40};
@@ -662,6 +690,7 @@ int main(void)
     test_vr4300_64bit_arithmetic_and_lld_scd();
     test_vr4300_ll_sc_exact_address_reservation();
     test_vr4300_variable_doubleword_shifts();
+    test_vr4300_eret_error_level_and_exception_level();
     test_vr4300_cop1_register_transfers();
     test_vr4300_cop1_fr0_pairing();
     test_vr4300_tlb_translation();

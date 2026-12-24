@@ -324,7 +324,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     case 0x10:
         if(rs==0){result=c->cp0[rd];write_rt=true;}
         else if(rs==4){c->cp0[rd]=b;if(rd==CP0_WIRED)c->cp0[CP0_RANDOM]=31u;if(rd==CP0_COMPARE)c->cp0[CP0_CAUSE]&=~(1ull<<15);}
-        else if(rs==16&&fn==0x18){c->pc=c->cp0[CP0_EPC];c->next_pc=c->pc+4;c->cp0[CP0_STATUS]&=~2ull;}
+        else if(rs==16&&fn==0x18){if(c->cp0[CP0_STATUS]&(1ull<<2)){c->pc=c->cp0[CP0_ERROREPC];c->cp0[CP0_STATUS]&=~(1ull<<2);}else{c->pc=c->cp0[CP0_EPC];c->cp0[CP0_STATUS]&=~2ull;}c->next_pc=c->pc+4u;c->delay_slot=false;c->branch_pc=0;}
         else if(rs==16&&fn==0x01){unsigned i=(unsigned)c->cp0[CP0_INDEX]&31u;c->cp0[CP0_PAGEMASK]=c->tlb[i].page_mask;c->cp0[CP0_ENTRYHI]=c->tlb[i].entry_hi;c->cp0[2]=c->tlb[i].entry_lo0;c->cp0[3]=c->tlb[i].entry_lo1;}
         else if(rs==16&&(fn==0x02||fn==0x06)){unsigned i=fn==0x02?(unsigned)c->cp0[CP0_INDEX]&31u:(unsigned)c->cp0[CP0_RANDOM]&31u;c->tlb[i].page_mask=(uint32_t)c->cp0[CP0_PAGEMASK]&0x01ffe000u;c->tlb[i].entry_hi=(uint32_t)c->cp0[CP0_ENTRYHI];c->tlb[i].entry_lo0=(uint32_t)c->cp0[2]&0x03ffffffu;c->tlb[i].entry_lo1=(uint32_t)c->cp0[3]&0x03ffffffu;}
         else if(rs==16&&fn==0x08){c->cp0[CP0_INDEX]=0x80000000u;for(unsigned i=0;i<32;i++){N64TlbEntry *e=&c->tlb[i];uint32_t mask=(e->page_mask&0x01ffe000u)|0x1fffu;if(((uint32_t)c->cp0[CP0_ENTRYHI]&~mask)==(e->entry_hi&~mask)&&(((e->entry_lo0&1u)&&(e->entry_lo1&1u))||(uint8_t)e->entry_hi==(uint8_t)c->cp0[CP0_ENTRYHI])){c->cp0[CP0_INDEX]=i;break;}}}

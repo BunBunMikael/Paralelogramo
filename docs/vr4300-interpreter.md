@@ -18,3 +18,6 @@ Branch target calculation now avoids left-shifting negative signed immediates, w
 
 
 The variable 64-bit shift instructions (DSLLV, DSRLV, DSRAV) are now decoded, and signed 32-bit DIV handles the INT32_MIN / -1 corner without invoking C signed-division overflow. Regression cases were added; they remain unexecuted pending the batched host validation milestone.
+
+
+ERET now distinguishes Error Level (Status.ERL) from Exception Level (Status.EXL): ERL returns through ErrorEPC and clears ERL; otherwise it returns through EPC and clears EXL. It also clears pending branch-delay bookkeeping. A regression case covers both return paths.

@@ -27,11 +27,13 @@ The frontend should know only how to browse, select a ROM, enter the emulation s
 
 ## Graphics: ParaLLEl-RDP
 
-Use the standalone ParaLLEl-RDP codebase as the starting point. First attempt its upstream Vulkan implementation, then validate the required Vulkan version, storage features, shader behavior, synchronization, and memory-import path on Horizon.
+Use the exact ParaLLEl-RDP revision bundled by ares as the starting point. The dependency is pinned as a Git submodule at `third_party/parallel-rdp`, commit `1cecd042b2619bc505c12bfdc713808386f2b54d`, from https://github.com/Themaister/parallel-rdp. This avoids silently drifting away from the version whose integration we are studying.
 
-Deko3D is retained as a possible native backend if the Vulkan path is not viable. Do not start a Deko3D rewrite before establishing the actual blocker and estimating the porting boundary. The RDP command processor and renderer interface should be kept isolated from the application frontend so a backend change does not affect ROM browsing or the machine scheduler.
+The ares adapter is the integration reference, not ares's emulator core. Reuse its command collection and submission model: gather DPC command words from RDRAM or RSP DMEM (XBUS), preserve incomplete commands, enqueue complete commands in order, synchronize on SyncFull before DP interrupt delivery, forward VI register writes, and use ParaLLEl-RDP scanout. See [the detailed integration notes](parallel-rdp-integration.md) and ares's [Vulkan adapter](https://github.com/ares-emulator/ares/blob/master/ares/n64/vulkan/vulkan.cpp).
 
-Upstream: https://github.com/Themaister/parallel-rdp-standalone
+The pinned renderer is Vulkan compute. Horizon/libnx must be proven to expose a compatible Vulkan 1.1 implementation and required shader/storage features before this renderer is linked into the NRO. Do not assume desktop Vulkan support carries over to Switch. If Horizon cannot provide the required API, keep the ParaLLEl-RDP command-processor contract and investigate a Deko3D backend rather than replacing ParaLLEl-RDP with an unrelated renderer.
+
+Upstream: https://github.com/Themaister/parallel-rdp
 
 ## RSP: ParaLLEl-RSP
 

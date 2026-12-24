@@ -8,7 +8,7 @@
 
 namespace {
 
-static uint32_t rsp_dmem[RSP::DMEM_WORDS];
+static uint32_t rsp_dmem[DMEM_WORDS];
 static uint32_t rsp_imem[RSP::IMEM_WORDS];
 static RSP::CPUState rsp_state;
 static bool rsp_active;
@@ -29,7 +29,7 @@ static void store_be32(uint8_t *p, uint32_t value)
 
 static void sync_from_machine(const N64Machine *machine)
 {
-    for (unsigned i = 0; i < RSP::DMEM_WORDS; i++) {
+    for (unsigned i = 0; i < DMEM_WORDS; i++) {
         rsp_dmem[i] = load_be32(machine->sp_mem + i * 4u);
         rsp_imem[i] = load_be32(machine->sp_mem + 0x1000u + i * 4u);
     }
@@ -37,7 +37,7 @@ static void sync_from_machine(const N64Machine *machine)
 
 static void sync_to_machine(N64Machine *machine)
 {
-    for (unsigned i = 0; i < RSP::DMEM_WORDS; i++) {
+    for (unsigned i = 0; i < DMEM_WORDS; i++) {
         store_be32(machine->sp_mem + i * 4u, rsp_dmem[i]);
         store_be32(machine->sp_mem + 0x1000u + i * 4u, rsp_imem[i]);
     }
@@ -62,15 +62,14 @@ static bool rsp_dma(N64Machine *machine, bool dram_to_sp, uint32_t length_regist
     uint32_t length = ((length_register & 0x0fffu) + 1u + 7u) & ~7u;
     uint32_t count = ((length_register >> 12) & 0xffu) + 1u;
     uint32_t skip = (length_register >> 20) & 0x0fffu;
+    if (length > 0x1000u - (mem & 0x0fffu))
+        length = 0x1000u - (mem & 0x0fffu);
 
     machine->sp_regs[4] |= 0x04u;
     for (uint32_t row = 0; row < count; row++) {
-        uint32_t row_length = length;
         uint32_t local = mem & 0x0fffu;
-        if (row_length > 0x1000u - local)
-            row_length = 0x1000u - local;
         uint32_t *sp = (mem & 0x1000u) ? rsp_imem : rsp_dmem;
-        for (uint32_t i = 0; i < row_length; i++) {
+        for (uint32_t i = 0; i < length; i++) {
             uint32_t dram_address = (dram + i) & (uint32_t)(machine->rdram_size - 1u);
             uint32_t sp_address = (local + i) & 0x0fffu;
             if (dram_to_sp) {
@@ -131,7 +130,9 @@ static bool execute_vector_memory(uint32_t instruction, bool store)
         RSP_SBV, RSP_SSV, RSP_SLV, RSP_SDV, RSP_SQV, RSP_SRV, RSP_SPV, RSP_SUV,
         RSP_SHV, RSP_SFV, RSP_SWV, RSP_STV, nullptr, nullptr, nullptr, nullptr
     };
-    LoadStoreOp op = store ? stores[subop & 15u] : loads[subop & 15u];
+    if (subop >= 12u)
+        return false;
+    LoadStoreOp op = store ? stores[subop] : loads[subop];
     if (!op)
         return false;
     op(&rsp_state, vt, element, offset, base);
@@ -234,8 +235,8 @@ static bool execute_one(N64Machine *machine)
                 else if (rd == RSP::CP0_REGISTER_DMA_WRITE_LENGTH)
                     (void)rsp_dma(machine, false, machine->sp_regs[3]);
                 if (mode == RSP::MODE_CHECK_FLAGS &&
-                    ((machine->sp_regs[4] & RSP::SP_STATUS_HALT) || (machine->mi_intr & N64_MI_INTR_SP)))
-                    machine->sp_regs[4] |= RSP::SP_STATUS_HALT;
+                    ((machine->sp_regs[4] & SP_STATUS_HALT) || (machine->mi_intr & N64_MI_INTR_SP)))
+                    machine->sp_regs[4] |= SP_STATUS_HALT;
             }
             break;
         case 0x12:
@@ -270,10 +271,10 @@ static bool execute_one(N64Machine *machine)
         rsp_state.branch_target = branch_target;
     }
 
-    if (machine->sp_regs[4] & RSP::SP_STATUS_SSTEP)
-        machine->sp_regs[4] |= RSP::SP_STATUS_HALT;
+    if (machine->sp_regs[4] & SP_STATUS_SSTEP)
+        machine->sp_regs[4] |= SP_STATUS_HALT;
 
-    return (machine->sp_regs[4] & RSP::SP_STATUS_HALT) == 0;
+    return (machine->sp_regs[4] & SP_STATUS_HALT) == 0;
 }
 
 } // namespace
@@ -283,16 +284,16 @@ extern "C" void n64_rsp_run_pending(N64Machine *machine, uint32_t instruction_bu
     if (!machine || !machine->rdram || !machine->rdram_size)
         return;
 
-    if (machine->sp_task_pending) {
+    if (machine->sp_task_pending && !rsp_active) {
         machine->sp_task_pending = false;
         rsp_active = true;
         rsp_state.pc = machine->sp_pc & 0x0ffcu;
         rsp_state.has_delay_slot = 0;
-        sync_from_machine(machine);
     }
     if (!rsp_active)
         return;
 
+    sync_from_machine(machine);
     bind_registers(machine);
     uint32_t executed = 0;
     while (rsp_active && executed < instruction_budget) {
@@ -303,14 +304,12 @@ extern "C" void n64_rsp_run_pending(N64Machine *machine, uint32_t instruction_bu
         executed++;
     }
 
-    if (machine->sp_regs[4] & RSP::SP_STATUS_BROKE) {
-        if (machine->sp_regs[4] & RSP::SP_STATUS_INTR_BREAK)
+    if (machine->sp_regs[4] & SP_STATUS_BROKE) {
+        if (machine->sp_regs[4] & SP_STATUS_INTR_BREAK)
             machine->mi_intr |= N64_MI_INTR_SP;
         rsp_active = false;
     }
 
     sync_to_machine(machine);
     machine->sp_pc = rsp_state.pc & 0x0ffcu;
-    if (rsp_active)
-        machine->sp_task_pending = true;
 }

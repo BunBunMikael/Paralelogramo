@@ -1,4 +1,5 @@
 #include "machine.h"
+#include "rdp_vulkan.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -117,10 +118,17 @@ void n64_machine_rdp_flush(N64Machine *m)
             return;
         }
 
-        if (opcode >= 8u)
+        if (opcode >= 8u) {
             m->rdp_commands_processed++;
-        if (opcode == 0x29u)
+            if (m->rdp_backend)
+                n64_rdp_vulkan_enqueue(m->rdp_backend, command_words * 2u,
+                                       m->rdp_command_buffer + m->rdp_queue_offset * 2u);
+        }
+        if (opcode == 0x29u) {
+            if (m->rdp_backend)
+                n64_rdp_vulkan_sync_full(m->rdp_backend);
             n64_machine_raise_interrupt(m, N64_MI_INTR_DP);
+        }
         m->rdp_queue_offset += command_words;
     }
 
@@ -645,12 +653,15 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
 
     if (in_range(address, N64_VI_BASE, 0x38u)) {
         unsigned index = (address - N64_VI_BASE) >> 2;
-        if (index == 2) return false; /* VI_CURRENT is read-only */
-        if (index == 3) {
+        if (index == 4u) {
+            n64_machine_clear_interrupt(m, N64_MI_INTR_VI);
+        } else if (index == 3u) {
             m->vi_regs[index] = value & 0x3ffu;
-            return true;
+        } else {
+            m->vi_regs[index] = value;
         }
-        m->vi_regs[index] = value;
+        if (m->rdp_backend)
+            n64_rdp_vulkan_set_vi_register(m->rdp_backend, index, value);
         return true;
     }
 
@@ -755,7 +766,9 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
     if (!machine || !rom || !rom->data || !rom->size)
         return false;
     memset(machine, 0, sizeof(*machine));
-    machine->rdram = calloc(1, N64_RDRAM_BASE_SIZE);
+    machine->rdram = aligned_alloc(65536u, N64_RDRAM_BASE_SIZE);
+    if (machine->rdram)
+        memset(machine->rdram, 0, N64_RDRAM_BASE_SIZE);
     machine->rdp_command_buffer = calloc(0x10000u, sizeof(uint32_t));
     if (!machine->rdram || !machine->rdp_command_buffer) {
         free(machine->rdram);
@@ -846,8 +859,15 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
             uint32_t lines = (machine->vi_regs[6] & 0x3ffu) + 1u;
             if (!lines)
                 lines = 525u;
-            machine->vi_regs[2] = (machine->vi_regs[2] + 1u) % lines;
-            if (machine->vi_regs[2] == (machine->vi_regs[3] & 0x3ffu))
+            uint32_t current_line = (machine->vi_regs[4] >> 1) & 0x1ffu;
+            uint32_t field = machine->vi_regs[4] & 1u;
+            current_line++;
+            if (current_line >= lines) {
+                current_line = 0;
+                field ^= 1u;
+            }
+            machine->vi_regs[4] = (current_line << 1) | field;
+            if (current_line == ((machine->vi_regs[3] & 0x3ffu) >> 1))
                 n64_machine_raise_interrupt(machine, N64_MI_INTR_VI);
         }
     }

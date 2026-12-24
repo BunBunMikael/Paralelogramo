@@ -8,6 +8,7 @@
 #include "cpu.h"
 #include "machine.h"
 #include "rom.h"
+#include "rdp_vulkan.h"
 #include "rsp.h"
 #include "vulkan_probe.h"
 
@@ -94,6 +95,42 @@ static void draw_rom_info(const RomImage *rom, const N64Cpu *cpu, const char *me
     printf("\nB: unload ROM and return to browser   +: exit\n");
 }
 
+
+static void present_rgba_frame(const uint8_t *rgba, unsigned source_width, unsigned source_height)
+{
+    if (!rgba || !source_width || !source_height)
+        return;
+
+    u32 framebuffer_width = 0, framebuffer_height = 0;
+    u32 *framebuffer = gfxGetFramebuffer(&framebuffer_width, &framebuffer_height);
+    if (!framebuffer || !framebuffer_width || !framebuffer_height)
+        return;
+
+    memset(framebuffer, 0, (size_t)framebuffer_width * framebuffer_height * sizeof(u32));
+    unsigned output_width = framebuffer_width;
+    unsigned output_height = (unsigned)((uint64_t)output_width * source_height / source_width);
+    if (output_height > framebuffer_height) {
+        output_height = framebuffer_height;
+        output_width = (unsigned)((uint64_t)output_height * source_width / source_height);
+    }
+    if (!output_width || !output_height)
+        return;
+
+    unsigned left = (framebuffer_width - output_width) / 2u;
+    unsigned top = (framebuffer_height - output_height) / 2u;
+    for (unsigned y = 0; y < output_height; y++) {
+        unsigned source_y = (unsigned)((uint64_t)y * source_height / output_height);
+        u32 *destination = framebuffer + (size_t)(top + y) * framebuffer_width + left;
+        for (unsigned x = 0; x < output_width; x++) {
+            unsigned source_x = (unsigned)((uint64_t)x * source_width / output_width);
+            memcpy(&destination[x], rgba + ((size_t)source_y * source_width + source_x) * 4u, 4u);
+        }
+    }
+    gfxFlushBuffers();
+    gfxSwapBuffers();
+    gfxWaitForVsync();
+}
+
 static void update_controller(N64Machine *machine, u64 buttons, PadState *pad)
 {
     uint16_t mapped = 0;
@@ -170,11 +207,13 @@ int main(int argc, char *argv[])
     }
 
     while (appletMainLoop()) {
-        if (rom_loaded)
-            draw_rom_info(&rom, &cpu, message);
-        else
-            draw_browser(&browser, message);
-        consoleUpdate(NULL);
+        if (!rom_loaded || !machine.rdp_backend) {
+            if (rom_loaded)
+                draw_rom_info(&rom, &cpu, message);
+            else
+                draw_browser(&browser, message);
+            consoleUpdate(NULL);
+        }
         message[0] = '\0';
 
         padUpdate(&pad);
@@ -182,8 +221,18 @@ int main(int argc, char *argv[])
         u64 down = padGetButtonsDown(&pad);
         if (rom_loaded) {
             update_controller(&machine, buttons, &pad);
-            if (cpu_started)
+            if (cpu_started) {
+                if (machine.rdp_backend)
+                    n64_rdp_vulkan_begin_frame(machine.rdp_backend);
                 n64_cpu_run(&cpu, &machine, 1562500u);
+                if (machine.rdp_backend) {
+                    unsigned width = 0, height = 0;
+                    const uint8_t *rgba = n64_rdp_vulkan_scanout(
+                        machine.rdp_backend, (machine.vi_regs[4] & 1u) != 0, &width, &height);
+                    if (rgba)
+                        present_rgba_frame(rgba, width, height);
+                }
+            }
         }
 
         if (down & HidNpadButton_Plus)
@@ -192,6 +241,8 @@ int main(int argc, char *argv[])
         if (rom_loaded) {
             if (down & HidNpadButton_B) {
                 n64_rsp_reset();
+                n64_rdp_vulkan_destroy(machine.rdp_backend);
+                machine.rdp_backend = NULL;
                 n64_machine_destroy(&machine);
                 rom_unload(&rom);
                 rom_loaded = false;
@@ -238,13 +289,24 @@ int main(int argc, char *argv[])
                     } else if (!n64_machine_init(&machine, &rom)) {
                         rom_unload(&rom);
                         snprintf(message, sizeof(message), "Could not allocate N64 base RDRAM.");
-                    } else if (!n64_cpu_boot_hle(&cpu, &machine)) {
-                        n64_machine_destroy(&machine);
-                        rom_unload(&rom);
-                        snprintf(message, sizeof(message), "Could not initialize the VR4300 HLE boot state.");
                     } else {
-                        cpu_started = true;
-                        rom_loaded = true;
+                        machine.rdp_backend = n64_rdp_vulkan_create(machine.rdram, machine.rdram_size);
+                        if (machine.rdp_backend) {
+                            for (unsigned vi = 0; vi < 14u; vi++)
+                                n64_rdp_vulkan_set_vi_register(machine.rdp_backend, vi, machine.vi_regs[vi]);
+                        } else {
+                            snprintf(message, sizeof(message), "NVK/ParaLLEl-RDP initialization failed; video output unavailable.");
+                        }
+                        if (!n64_cpu_boot_hle(&cpu, &machine)) {
+                            n64_rdp_vulkan_destroy(machine.rdp_backend);
+                            machine.rdp_backend = NULL;
+                            n64_machine_destroy(&machine);
+                            rom_unload(&rom);
+                            snprintf(message, sizeof(message), "Could not initialize the VR4300 HLE boot state.");
+                        } else {
+                            cpu_started = true;
+                            rom_loaded = true;
+                        }
                     }
                 }
             } else {
@@ -254,6 +316,8 @@ int main(int argc, char *argv[])
     }
 
     n64_rsp_reset();
+    n64_rdp_vulkan_destroy(machine.rdp_backend);
+    machine.rdp_backend = NULL;
     n64_machine_destroy(&machine);
     rom_unload(&rom);
     fsdevUnmountDevice("sdmc");

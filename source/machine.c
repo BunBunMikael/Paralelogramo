@@ -111,6 +111,9 @@ void n64_machine_rdp_flush(N64Machine *m)
             m->dpc_regs[0] = end;
             m->dpc_regs[2] = end;
             m->dpc_end_valid = true;
+            m->dpc_regs[5] = 0;
+            m->dpc_regs[6] = 0;
+            m->dpc_ready = true;
             return;
         }
 

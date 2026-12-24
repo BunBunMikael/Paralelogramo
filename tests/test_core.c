@@ -594,6 +594,36 @@ static void test_ri_registers(void)
 
 
 
+
+static void test_rdp_partial_command_retention(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    /* An unshaded triangle is four 64-bit words; first submit only its header. */
+    machine.rdram[0] = 0x08u;
+    assert(n64_bus_write32(&machine, 0x04100000u, 0u));
+    assert(n64_bus_write32(&machine, 0x04100004u, 8u));
+    assert(machine.rdp_commands_processed == 0u);
+    assert(machine.rdp_queue_size == 1u);
+    assert(machine.dpc_ready);
+
+    /* The next END extends the stream; the saved header completes with 3 words. */
+    assert(n64_bus_write32(&machine, 0x04100004u, 32u));
+    assert(machine.rdp_commands_processed == 1u);
+    assert(machine.rdp_queue_size == 0u);
+    assert(machine.rdp_queue_offset == 0u);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_rdp_sync_full_command(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -804,6 +834,7 @@ int main(void)
     test_ri_registers();
     test_sp_task_control_registers();
     test_rdp_sync_full_command();
+    test_rdp_partial_command_retention();
     test_rdram_register_interface();
     test_hle_boot_and_cic_detection();
     test_cic_6105_pif_challenge();

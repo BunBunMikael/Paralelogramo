@@ -864,26 +864,31 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
         case 1: m->sp_regs[1] = value & 0x00ffffffu; return true;
         case 2: return sp_dma(m, true, value);
         case 3: return sp_dma(m, false, value);
-        case 4:
-            if ((value & (1u << 0)) && (m->sp_regs[4] & 0x01u)) m->sp_task_pending = true;
-            if (value & (1u << 0)) m->sp_regs[4] &= ~0x01u;
-            if (value & (1u << 1)) m->sp_regs[4] |= 0x01u;
-            if (value & (1u << 2)) m->sp_regs[4] &= ~0x04u;
-            if (value & (1u << 3)) m->sp_regs[4] &= ~0x08u;
-            if (value & (1u << 4)) m->sp_regs[4] |= 0x08u;
-            if (value & (1u << 5)) m->sp_regs[4] &= ~0x10u;
-            if (value & (1u << 6)) m->sp_regs[4] |= 0x10u;
-            if (value & (1u << 7)) m->sp_regs[4] &= ~0x20u;
-            if (value & (1u << 8)) m->sp_regs[4] |= 0x20u;
-            if (value & (1u << 9)) m->sp_regs[4] &= ~0x40u;
-            if (value & (1u << 10)) m->sp_regs[4] |= 0x40u;
-            if (value & (1u << 11)) m->sp_regs[4] &= ~0x80u;
-            if (value & (1u << 12)) m->sp_regs[4] |= 0x80u;
-            if (value & (1u << 13)) m->sp_regs[4] &= ~0x100u;
-            if (value & (1u << 14)) m->sp_regs[4] |= 0x100u;
-            if (value & (1u << 15)) n64_machine_raise_interrupt(m, N64_MI_INTR_SP);
-            if (value & (1u << 16)) n64_machine_clear_interrupt(m, N64_MI_INTR_SP);
+        case 4: {
+            uint32_t status = m->sp_regs[4];
+            if (value & (1u << 0)) {
+                if (status & 0x01u)
+                    m->sp_task_pending = true;
+                status &= ~0x01u; /* CLR_HALT */
+            }
+            if (value & (1u << 1)) status |= 0x01u; /* SET_HALT */
+            if (value & (1u << 2)) status &= ~0x02u; /* CLR_BROKE */
+            if (value & (1u << 3)) n64_machine_clear_interrupt(m, N64_MI_INTR_SP);
+            if (value & (1u << 4)) n64_machine_raise_interrupt(m, N64_MI_INTR_SP);
+            if (value & (1u << 5)) status &= ~0x20u; /* CLR_SSTEP */
+            if (value & (1u << 6)) status |= 0x20u;  /* SET_SSTEP */
+            if (value & (1u << 7)) status &= ~0x40u; /* CLR_INTR_BREAK */
+            if (value & (1u << 8)) status |= 0x40u;  /* SET_INTR_BREAK */
+            for (unsigned signal = 0; signal < 8u; signal++) {
+                unsigned clear_bit = 9u + signal * 2u;
+                unsigned set_bit = clear_bit + 1u;
+                uint32_t mask = 0x80u << signal;
+                if (value & (1u << clear_bit)) status &= ~mask;
+                if (value & (1u << set_bit)) status |= mask;
+            }
+            m->sp_regs[4] = status;
             return true;
+        }
         case 7: m->sp_regs[7] = 0; return true; /* semaphore write clears */
         default: return false;
         }

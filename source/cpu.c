@@ -527,11 +527,58 @@ bool n64_cpu_boot_hle(N64Cpu *cpu,N64Machine *machine)
         entry=0x80000400u;
     uint32_t physical=entry&0x1fffffffu;
     size_t available=machine->rom->size-0x1000u;
-    size_t load_size=available<0x1000u?available:0x1000u;
-    if(physical>=machine->rdram_size||load_size>machine->rdram_size-physical)
+    /* IPL3 copies the first 1 MiB of cartridge program data to the header
+     * boot address before transferring control. Keep short homebrew images
+     * bounded by their actual size and by installed RDRAM. */
+    size_t load_size=available<0x100000u?available:0x100000u;
+    if(physical>=machine->rdram_size)
+        return false;
+    size_t rdram_available=machine->rdram_size-physical;
+    if(load_size>rdram_available)
+        load_size=rdram_available;
+    if(!load_size)
         return false;
 
     memcpy(machine->rdram+physical,machine->rom->data+0x1000u,load_size);
+
+    /* IPL3's libultra boot block at 0x80000300. */
+    uint32_t tv_type=1u; /* NTSC */
+    switch(machine->rom->country_code) {
+    case 'D': case 'F': case 'I': case 'P': case 'S':
+    case 'H': case 'L': case 'M': case 'N': case 'R': case 'C':
+        tv_type=0u; /* PAL */
+        break;
+    case 'B':
+        tv_type=2u; /* MPAL */
+        break;
+    default:
+        break;
+    }
+    uint32_t cic_id=0u;
+    switch(machine->cic_model) {
+    case N64_CIC_6101: cic_id=1u; break;
+    case N64_CIC_6102: cic_id=2u; break;
+    case N64_CIC_6103: cic_id=3u; break;
+    case N64_CIC_6105: cic_id=5u; break;
+    case N64_CIC_6106: cic_id=6u; break;
+    default: break;
+    }
+    static const uint32_t boot_info[7] = {
+        0u, 0u, 0xb0000000u, 0u, 0u, 0u, N64_RDRAM_BASE_SIZE
+    };
+    uint32_t info[7];
+    memcpy(info,boot_info,sizeof(info));
+    info[0]=tv_type;
+    info[4]=cic_id;
+    for(unsigned i=0;i<7u;i++) {
+        uint32_t value=info[i];
+        uint32_t address=0x300u+i*4u;
+        machine->rdram[address+0u]=(uint8_t)(value>>24);
+        machine->rdram[address+1u]=(uint8_t)(value>>16);
+        machine->rdram[address+2u]=(uint8_t)(value>>8);
+        machine->rdram[address+3u]=(uint8_t)value;
+    }
+
     n64_cpu_reset(cpu);
     cpu->pc=(uint64_t)(int64_t)(int32_t)entry;
     cpu->next_pc=cpu->pc+4u;

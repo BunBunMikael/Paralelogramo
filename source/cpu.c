@@ -1073,8 +1073,17 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
             if (condition==truth) { c->next_pc=branch_target(c->pc,simm); c->delay_slot=true; c->branch_pc=old_pc; }
             else if (likely) c->pc+=4u;
         } else if (rs==16u || rs==17u || rs==20u || rs==21u) {
-            if (!execute_cop1_arithmetic(c, ins)) take_exception=true;
-            else if (c->fpu_exception_pending) { take_exception=true; exc=15u; }
+            if (!execute_cop1_arithmetic(c, ins)) {
+                /* A recognized COP1 format with an unsupported operation
+                 * raises Unimplemented Operation, not Reserved Instruction. */
+                fpu_begin_instruction(c);
+                c->fcr31 |= 1u << 17;
+                take_exception = true;
+                exc = 15u;
+            } else if (c->fpu_exception_pending) {
+                take_exception = true;
+                exc = 15u;
+            }
         } else take_exception=true;
         break;
     case 0x10:

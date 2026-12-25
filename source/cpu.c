@@ -210,6 +210,29 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
 
     fpu_begin_instruction(c);
 
+    /* VR4300 conditional register moves (MOVF/MOVT/MOVZ/MOVN). */
+    if ((fmt == 16u || fmt == 17u) &&
+        (fn == 0x11u || fn == 0x12u || fn == 0x13u)) {
+        bool move = false;
+        if (fn == 0x11u) {
+            unsigned cc = (ft >> 2) & 7u;
+            unsigned cc_bit = cc == 0u ? 23u : 24u + cc;
+            bool condition = ((c->fcr31 >> cc_bit) & 1u) != 0;
+            move = condition == ((ft & 1u) != 0);
+        } else if (fn == 0x12u) {
+            move = c->gpr[ft] == 0;
+        } else {
+            move = c->gpr[ft] != 0;
+        }
+        if (move) {
+            if (fmt == 16u)
+                fpr_write32(c, fd, fpr_read32(c, fs));
+            else
+                fpr_write64(c, fd, fpr_read64(c, fs));
+        }
+        return true;
+    }
+
     long double source;
     if (fmt == 16u) source = (long double)fpr_read_float(c, fs);
     else if (fmt == 17u) source = (long double)fpr_read_double(c, fs);

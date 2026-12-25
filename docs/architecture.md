@@ -133,3 +133,8 @@ update the motor latch, and accessory data blocks use the N64 CRC-8 polynomial
 0x85. The Switch frontend maps the motor latch to native HID vibration devices,
 including paired actuators and GameCube ERM controllers. Controller Pak save
 storage remains deferred.
+
+
+Controller Joybus reset command 0xFF now captures the current analog stick
+position as its center. Subsequent controller reads report clamped offsets
+from that center, matching the controller's origin-calibration behavior.

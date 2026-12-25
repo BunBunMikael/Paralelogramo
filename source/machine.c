@@ -398,12 +398,22 @@ static void pif_run_joybus(N64Machine *m)
                 m->pif_ram[output + 1u] = 0x00u;
                 m->pif_ram[output + 2u] = (uint8_t)(0x01u | (pad->pak_address_error ? 0x04u : 0u));
                 pad->pak_address_error = false;
+                if (command == 0xffu) {
+                    pad->center_x = pad->stick_x;
+                    pad->center_y = pad->stick_y;
+                }
                 valid = true;
             } else if (pad->connected && command == 0x01u && recv_len >= 4u) {
                 m->pif_ram[output + 0u] = (uint8_t)(pad->buttons >> 8);
                 m->pif_ram[output + 1u] = (uint8_t)pad->buttons;
-                m->pif_ram[output + 2u] = (uint8_t)pad->stick_x;
-                m->pif_ram[output + 3u] = (uint8_t)pad->stick_y;
+                int stick_x = (int)pad->stick_x - (int)pad->center_x;
+                int stick_y = (int)pad->stick_y - (int)pad->center_y;
+                if (stick_x < -128) stick_x = -128;
+                if (stick_x > 127) stick_x = 127;
+                if (stick_y < -128) stick_y = -128;
+                if (stick_y > 127) stick_y = 127;
+                m->pif_ram[output + 2u] = (uint8_t)(int8_t)stick_x;
+                m->pif_ram[output + 3u] = (uint8_t)(int8_t)stick_y;
                 valid = true;
             } else if (pad->connected && command == 0x02u &&
                        send_len >= 3u && recv_len >= 33u) {

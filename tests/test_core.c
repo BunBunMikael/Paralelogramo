@@ -1734,6 +1734,49 @@ static void test_generic_pif_challenge_complements_all_nibbles(void)
     unlink(path);
 }
 
+static void test_controller_reset_recenters_analog_axes(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+    machine.controller[0].connected = true;
+    machine.controller[0].stick_x = 24;
+    machine.controller[0].stick_y = -18;
+
+    machine.pif_ram[0] = 1u;
+    machine.pif_ram[1] = 3u;
+    machine.pif_ram[2] = 0xffu;
+    machine.pif_ram[6] = 0xfeu;
+    assert(n64_bus_write32(&machine, 0x1fc007fcu, 1u));
+    assert(n64_bus_write32(&machine, 0x04800000u, 0x500u));
+    assert(n64_bus_write32(&machine, 0x04800004u, 0x1fc007c0u));
+    n64_machine_advance_cycles(&machine, 0x900u);
+    assert(machine.controller[0].center_x == 24);
+    assert(machine.controller[0].center_y == -18);
+
+    machine.controller[0].stick_x = 40;
+    machine.controller[0].stick_y = -30;
+    memset(machine.pif_ram, 0, sizeof(machine.pif_ram));
+    machine.pif_ram[0] = 1u;
+    machine.pif_ram[1] = 4u;
+    machine.pif_ram[2] = 0x01u;
+    machine.pif_ram[7] = 0xfeu;
+    assert(n64_bus_write32(&machine, 0x1fc007fcu, 1u));
+    assert(n64_bus_write32(&machine, 0x04800000u, 0x600u));
+    assert(n64_bus_write32(&machine, 0x04800004u, 0x1fc007c0u));
+    n64_machine_advance_cycles(&machine, 0x900u);
+    assert((int8_t)machine.pif_ram[5] == 16);
+    assert((int8_t)machine.pif_ram[6] == -12);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_rumble_pak_joybus_protocol(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -1898,6 +1941,7 @@ int main(void)
     test_cic_6105_pif_challenge();
     test_generic_pif_challenge_complements_all_nibbles();
     test_pif_controller_read();
+    test_controller_reset_recenters_analog_axes();
     test_rumble_pak_joybus_protocol();
     puts("Paralelogramo core tests passed.");
     return 0;

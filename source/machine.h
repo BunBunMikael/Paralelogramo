@@ -44,6 +44,8 @@ typedef struct {
     uint16_t buttons;
     int8_t stick_x;
     int8_t stick_y;
+    int8_t center_x;
+    int8_t center_y;
     bool connected;
     bool rumble_active;
     bool pak_address_error;

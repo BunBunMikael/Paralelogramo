@@ -268,10 +268,8 @@ static void sp_dma_transfer_block(N64Machine *m, N64SpDma *dma)
 
 static bool sp_dma(N64Machine *m, bool dram_to_sp, uint32_t length_reg)
 {
-    if (m->sp_dma_count >= 2u) {
-        m->sp_regs[4] |= 0x08u;
+    if (m->sp_dma_count >= 2u)
         return false;
-    }
     N64SpDma *dma = &m->sp_dma_queue[(m->sp_dma_head + m->sp_dma_count) & 1u];
     memset(dma, 0, sizeof(*dma));
     dma->sp_address = m->sp_regs[0] & 0x1ff8u;
@@ -283,8 +281,8 @@ static bool sp_dma(N64Machine *m, bool dram_to_sp, uint32_t length_reg)
     dma->cycles_remaining = ((uint64_t)dma->length * dma->count / 8u) * 2u;
     if (!dma->cycles_remaining) dma->cycles_remaining = 2u;
     m->sp_dma_count++;
-    m->sp_regs[4] |= 0x04u;
-    if (m->sp_dma_count == 2u) m->sp_regs[4] |= 0x08u;
+    m->sp_regs[4] = (m->sp_regs[4] & ~0x0cu) | 0x04u |
+                    (m->sp_dma_count == 2u ? 0x08u : 0u);
     return true;
 }
 
@@ -314,8 +312,9 @@ static void sp_dma_advance(N64Machine *m, uint32_t cycles)
     memset(dma, 0, sizeof(*dma));
     m->sp_dma_head = (uint8_t)((m->sp_dma_head + 1u) & 1u);
     m->sp_dma_count--;
-    if (!m->sp_dma_count) m->sp_regs[4] &= ~(0x04u | 0x08u);
-    else m->sp_regs[4] &= ~0x08u;
+    m->sp_regs[4] = (m->sp_regs[4] & ~0x0cu) |
+                    (m->sp_dma_count ? 0x04u : 0u) |
+                    (m->sp_dma_count == 2u ? 0x08u : 0u);
 }
 
 static void pif_parse_joybus(N64Machine *m)
@@ -821,8 +820,15 @@ static bool read_register(N64Machine *m, uint32_t address, uint32_t *value)
 
     if (in_range(address, N64_SP_REG_BASE, 0x20u)) {
         unsigned index = (address - N64_SP_REG_BASE) >> 2;
-        if (index == 5) { *value = 0; return true; } /* DMA queue is synchronous */
-        if (index == 6) { *value = (m->sp_regs[4] >> 2) & 1u; return true; }
+        if (index == 5) { *value = (m->sp_dma_count == 2u) ? 1u : 0u; return true; }
+        if (index == 6) { *value = m->sp_dma_count ? 1u : 0u; return true; }
+        if (index == 4u) {
+            uint32_t status = m->sp_regs[4] & ~(0x0cu);
+            if (m->sp_dma_count) status |= 0x04u;
+            if (m->sp_dma_count == 2u) status |= 0x08u;
+            *value = status;
+            return true;
+        }
         *value = m->sp_regs[index];
         if (index == 7u) m->sp_regs[7] = 1u; /* Read-to-set semaphore. */
         return true;
@@ -935,6 +941,10 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
                 if (value & (1u << clear_bit)) status &= ~mask;
                 if (value & (1u << set_bit)) status |= mask;
             }
+            /* DMA_BUSY and DMA_FULL are queue-derived read-only status. */
+            status = (status & ~0x0cu) |
+                     (m->sp_dma_count ? 0x04u : 0u) |
+                     (m->sp_dma_count == 2u ? 0x08u : 0u);
             m->sp_regs[4] = status;
             return true;
         }

@@ -290,18 +290,24 @@ extern "C" void n64_rsp_run_pending(N64Machine *machine, uint32_t instruction_bu
     if (!machine || !machine->rdram || !machine->rdram_size)
         return;
 
+    /* A HALT written through SP_STATUS can stop an active task between
+     * scheduler slices. Retire that execution context before accepting a
+     * subsequent CLR_HALT request, otherwise the pending restart can be
+     * swallowed while rsp_active still reflects the old task. */
+    if (rsp_active && (machine->sp_regs[4] & SP_STATUS_HALT))
+        rsp_active = false;
+
     if (machine->sp_task_pending && !rsp_active) {
         machine->sp_task_pending = false;
         rsp_active = true;
         rsp_state.pc = machine->sp_pc & 0x0ffcu;
         rsp_state.has_delay_slot = 0;
+        rsp_state.branch_target = 0;
     }
     if (!rsp_active)
         return;
 
     bind_registers(machine);
-    if (machine->sp_regs[4] & SP_STATUS_HALT)
-        rsp_active = false;
     uint32_t executed = 0;
     while (rsp_active && executed < instruction_budget) {
         if (!execute_one(machine)) {

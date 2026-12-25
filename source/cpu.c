@@ -1022,6 +1022,14 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         } else take_exception=true;
         break;
     case 0x10:
+        /* COP0 register access and TLB-management instructions are privileged
+         * operations on the VR4300. User and supervisor execution must trap
+         * before any CP0 state or TLB entry is observed or modified. */
+        if (cpu_privilege_level(c) != 0u) {
+            take_exception = true;
+            exc = 10u; /* Reserved Instruction / privileged instruction. */
+            break;
+        }
         if (rs == 0u) {
             result = sx32((uint32_t)c->cp0[rd]);
             write_rt = true;

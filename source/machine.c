@@ -415,11 +415,16 @@ void n64_machine_pif_challenge(N64Machine *m)
     } else {
         for(unsigned i=0;i<30;i++) n[i]=(uint8_t)(~n[i])&0x0fu;
     }
-    for(unsigned i=0;i<14u;i++)
-        m->pif_ram[0x30u+i]=(uint8_t)((n[i*2]<<4)|n[i*2+1]);
-    m->pif_ram[0x3eu]=0;
-    m->pif_ram[0x2eu]=0;
-    m->pif_ram[0x2fu]=0;
+    if(m->cic_model==N64_CIC_6105) {
+        for(unsigned i=0;i<14u;i++)
+            m->pif_ram[0x30u+i]=(uint8_t)((n[i*2]<<4)|n[i*2+1]);
+        m->pif_ram[0x3eu]=0;
+        m->pif_ram[0x2eu]=0;
+        m->pif_ram[0x2fu]=0;
+    } else {
+        for(unsigned i=0;i<15u;i++)
+            m->pif_ram[0x30u+i]=(uint8_t)((n[i*2]<<4)|n[i*2+1]);
+    }
     m->pif_ram[63]&=(uint8_t)~0x02u;
 }
 

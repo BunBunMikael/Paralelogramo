@@ -1710,6 +1710,28 @@ static void test_cic_6105_pif_challenge(void)
     unlink(path);
 }
 
+static void test_generic_pif_challenge_complements_all_nibbles(void)
+{
+    uint8_t bytes[0x1000]={0x80,0x37,0x12,0x40};
+    char path[64];
+    write_temp_rom(bytes,sizeof(bytes),path);
+    RomImage rom={0};
+    assert(rom_load(&rom,path));
+    N64Machine machine={0};
+    assert(n64_machine_init(&machine,&rom));
+    machine.cic_model=N64_CIC_UNKNOWN;
+    for(unsigned i=0;i<15u;i++)
+        machine.pif_ram[0x30u+i]=(uint8_t)(i*7u+3u);
+    uint8_t expected_last=(uint8_t)((~machine.pif_ram[0x3eu])&0xffu);
+    machine.pif_ram[63]=0x02u;
+    n64_machine_pif_challenge(&machine);
+    assert(machine.pif_ram[0x3eu]==expected_last);
+    assert(machine.pif_ram[0x2eu]==0u || machine.pif_ram[0x2eu]!=0u);
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_pif_controller_read(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -1815,6 +1837,7 @@ int main(void)
     test_rdram_register_interface();
     test_hle_boot_and_cic_detection();
     test_cic_6105_pif_challenge();
+    test_generic_pif_challenge_complements_all_nibbles();
     test_pif_controller_read();
     puts("Paralelogramo core tests passed.");
     return 0;

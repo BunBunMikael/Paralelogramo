@@ -118,7 +118,15 @@ static long double fpu_round_mode(long double value, unsigned mode)
     case 1: return truncl(value);
     case 2: return ceill(value);
     case 3: return floorl(value);
-    default: return nearbyintl(value);
+    default: {
+        /* Round-to-nearest, ties-to-even, independent of the host thread's
+         * floating-point environment. floor() also handles negative ties. */
+        long double lower = floorl(value);
+        long double fraction = value - lower;
+        if (fraction < 0.5L) return lower;
+        if (fraction > 0.5L) return lower + 1.0L;
+        return fmodl(fabsl(lower), 2.0L) == 0.0L ? lower : lower + 1.0L;
+    }
     }
 }
 

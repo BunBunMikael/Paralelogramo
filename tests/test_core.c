@@ -1254,6 +1254,40 @@ static void test_sp_dma_invalidates_ll_reservation(void)
     rom_unload(&rom);
 }
 
+static void test_sp_dma_wraps_local_memory_bank(void)
+{
+    uint8_t rom_bytes[0x1004] = {0x80, 0x37, 0x12, 0x40};
+    char rom_path[64];
+    write_temp_rom(rom_bytes, sizeof(rom_bytes), rom_path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, rom_path));
+
+    N64Machine machine;
+    assert(n64_machine_init(&machine, &rom));
+
+    const uint32_t source_words[4] = {
+        0x01020304u, 0x05060708u, 0x090a0b0cu, 0x0d0e0f10u
+    };
+    assert(n64_bus_write32(&machine, 0x04000ff8u, source_words[0]));
+    assert(n64_bus_write32(&machine, 0x04000ffcu, source_words[1]));
+    assert(n64_bus_write32(&machine, 0x04000000u, source_words[2]));
+    assert(n64_bus_write32(&machine, 0x04000004u, source_words[3]));
+
+    /* Four 32-bit words cross DMEM's 0xfff -> 0x000 wrap. */
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 0x00u, 0x0ff8u));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 0x04u, 0x00002000u));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 0x0cu, 15u));
+
+    for (unsigned i = 0; i < 4u; i++) {
+        uint32_t actual = 0;
+        assert(n64_bus_read32(&machine, 0x2000u + i * 4u, &actual));
+        assert(actual == source_words[i]);
+    }
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+}
+
 static void test_rdram_register_interface(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};

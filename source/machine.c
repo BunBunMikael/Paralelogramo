@@ -194,10 +194,8 @@ static bool sp_dma(N64Machine *m, bool dram_to_sp, uint32_t length_reg)
     uint32_t mem = m->sp_regs[0] & 0x1ff8u;
     uint32_t dram = m->sp_regs[1] & 0x00fffff8u;
     size_t length = ((size_t)(length_reg & 0x0fffu) + 1u + 7u) & ~(size_t)7u;
-    /* SP DMA rows stop at the current 4 KiB DMEM/IMEM bank boundary. */
-    size_t bank_remaining = 0x1000u - (mem & 0x0fffu);
-    if (length > bank_remaining)
-        length = bank_remaining;
+    /* The local address wraps within its selected 4 KiB DMEM/IMEM bank.
+     * A transfer crossing the bank boundary continues at offset zero. */
     unsigned count = ((length_reg >> 12) & 0xffu) + 1u;
     size_t skip = (length_reg >> 20) & 0x0fffu;
     uint32_t rdram_mask = (uint32_t)(m->rdram_size - 1u);

@@ -31,9 +31,9 @@ Not yet a validated functional emulator: the HLE bypass does not execute or vali
 
 ### Shared VR4300/RSP execution timeline
 
-SP task execution is driven by the machine cycle scheduler at the RSP's
-two-thirds CPU clock ratio. SP_STATUS task submission is therefore consumed
-during normal emulation time, with fractional clock phase retained between
-scheduler slices. The frontend no longer needs to be the mechanism that
-advances RSP work. A host regression case covers task submission and BREAK
-completion through the shared timeline.
+SP task execution is driven exclusively by the machine cycle scheduler at
+the RSP's two-thirds CPU clock ratio. SP_STATUS task submission is consumed
+during normal emulation time, including while the VR4300 is in WAIT. Fractional
+clock phase is retained between scheduler slices; there is no second RSP clock
+in the frontend instruction loop. A host regression case covers task submission
+and BREAK completion through the shared timeline.

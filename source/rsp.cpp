@@ -18,10 +18,10 @@ static void bind_registers(N64Machine *machine)
     rsp_state.dmem = machine->sp_mem;
     rsp_state.imem = machine->sp_mem + DMEM_WORDS;
     rsp_state.rdram = reinterpret_cast<uint32_t *>(machine->rdram);
+    /* The RSP COP0 bank is the eight SP registers. DPC registers are
+     * a separate MMIO block and are not addressable through COP0. */
     for (unsigned i = 0; i < 8; i++)
         rsp_state.cp0.cr[i] = &machine->sp_regs[i];
-    for (unsigned i = 0; i < 8; i++)
-        rsp_state.cp0.cr[i + 8] = &machine->dpc_regs[i];
     rsp_state.cp0.irq = &machine->mi_intr;
 }
 
@@ -188,13 +188,9 @@ static bool execute_one(N64Machine *machine)
         case 0x0e: result = a ^ uimm; write_rt = true; break;
         case 0x0f: result = uimm << 16; write_rt = true; break;
         case 0x10: {
-            uint32_t address;
-            if (rd < 8u)
-                address = N64_SP_REG_BASE + rd * 4u;
-            else if (rd < 16u)
-                address = N64_DPC_BASE + (rd - 8u) * 4u;
-            else
-                break;
+            if (rd >= 8u)
+                break; /* Only SP register indices 0..7 are implemented. */
+            uint32_t address = N64_SP_REG_BASE + rd * 4u;
             if (rs == 0u) {
                 uint32_t value = 0;
                 if (n64_bus_read32(machine, address, &value) && rt)

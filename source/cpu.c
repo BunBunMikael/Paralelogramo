@@ -1198,7 +1198,16 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         if (!read_mem(c,m,address,n,&result,&exc)) {take_exception=true;bad=address;break;}
         if (op==0x20) result=sx8((uint8_t)result);
         if (op==0x24) result=(uint8_t)result;
-        if (op==0x30) { uint32_t physical=0; (void)translate_address(c,address,false,&physical); c->llbit=true; c->ll_address=physical; c->ll_version=(physical<m->rdram_size&&m->rdram_write_versions)?m->rdram_write_versions[physical/N64_RDRAM_RESERVATION_GRANULE]:0; result=sx32((uint32_t)result); }
+        if (op==0x30) {
+            uint32_t physical=0;
+            (void)translate_address(c,address,false,&physical);
+            c->llbit=true;
+            c->ll_address=physical;
+            c->cp0[CP0_LLADDR]=(physical>>4)&0x0fffffffu;
+            c->ll_version=(physical<m->rdram_size&&m->rdram_write_versions)
+                ?m->rdram_write_versions[physical/N64_RDRAM_RESERVATION_GRANULE]:0;
+            result=sx32((uint32_t)result);
+        }
         write_rt=true; break;
     }
     case 0x21: case 0x25: {
@@ -1230,7 +1239,15 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     }
     case 0x34: { /* LLD */
         if (!read_mem(c,m,address,8,&result,&exc)) {take_exception=true;bad=address;break;}
-        { uint32_t physical=0; (void)translate_address(c,address,false,&physical); c->llbit=true; c->ll_address=physical; c->ll_version=(physical<m->rdram_size&&m->rdram_write_versions)?m->rdram_write_versions[physical/N64_RDRAM_RESERVATION_GRANULE]:0; }
+        {
+            uint32_t physical=0;
+            (void)translate_address(c,address,false,&physical);
+            c->llbit=true;
+            c->ll_address=physical;
+            c->cp0[CP0_LLADDR]=(physical>>4)&0x0fffffffu;
+            c->ll_version=(physical<m->rdram_size&&m->rdram_write_versions)
+                ?m->rdram_write_versions[physical/N64_RDRAM_RESERVATION_GRANULE]:0;
+        }
         write_rt=true; break;
     }
     case 0x1f: { /* SPECIAL3: EXT and INS bitfield operations. */

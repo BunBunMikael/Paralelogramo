@@ -1056,7 +1056,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         }
         if (rs==0) { result=sx32(fpr_read32(c,rd)); write_rt=true; }
         else if (rs==1) { result=fpr_read64(c,rd); write_rt=true; }
-        else if (rs==2) { result=rd==31u?c->fcr31:0u; write_rt=true; }
+        else if (rs==2) { result=rd==31u?sx32(c->fcr31):0u; write_rt=true; }
         else if (rs==4) fpr_write32(c,rd,(uint32_t)b);
         else if (rs==5) fpr_write64(c,rd,b);
         else if (rs==6 && rd==31u) {

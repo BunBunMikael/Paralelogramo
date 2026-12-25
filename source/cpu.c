@@ -502,8 +502,10 @@ static void write_cp0_register(N64Cpu *c, unsigned rd, uint64_t value, bool wide
     case CP0_ERROREPC:
     case CP0_XCONTEXT:
     case CP0_WATCHLO:
+        c->cp0[rd] = (uint32_t)value & 0xfffffffbu;
+        break;
     case CP0_WATCHHI:
-        c->cp0[rd] = wide ? value : word;
+        c->cp0[rd] = (uint32_t)value & 0xffu;
         break;
     default:
         c->cp0[rd] = wide ? value : word;
@@ -513,7 +515,7 @@ static void write_cp0_register(N64Cpu *c, unsigned rd, uint64_t value, bool wide
 
 static void exception(N64Cpu *c, unsigned code, uint64_t bad, bool in_delay_slot, uint64_t branch_pc)
 {
-    if (code >= 1u && code <= 5u) {
+    if ((code >= 1u && code <= 5u) || code == 23u) {
         c->cp0[CP0_BADVADDR] = bad;
         c->cp0[CP0_CONTEXT] = (c->cp0[CP0_CONTEXT] & ~0x007ffff0ull) |
                               ((bad >> 9) & 0x007ffff0ull);
@@ -523,7 +525,8 @@ static void exception(N64Cpu *c, unsigned code, uint64_t bad, bool in_delay_slot
     }
     c->llbit = false;
     c->waiting = false;
-    c->cp0[CP0_CAUSE] = (c->cp0[CP0_CAUSE] & ~0x8000007cull) | ((uint64_t)code << 2);
+    c->cp0[CP0_CAUSE] = (c->cp0[CP0_CAUSE] & ~0x8040007cull) | ((uint64_t)code << 2);
+    if (code == 23u) c->cp0[CP0_CAUSE] |= 1ull << 22; /* Watch exception pending. */
     if (in_delay_slot) c->cp0[CP0_CAUSE] |= 0x80000000ull;
     if (!(c->cp0[CP0_STATUS] & 2u)) {
         c->cp0[CP0_EPC] = in_delay_slot ? branch_pc : c->pc;
@@ -643,12 +646,36 @@ static void cpu_advance_clock_cycles(N64Cpu *c, N64Machine *m,
     }
 }
 
+static bool cpu_watch_match(const N64Cpu *c, uint64_t address,
+                              unsigned size, bool write)
+{
+    uint32_t watch = (uint32_t)c->cp0[CP0_WATCHLO];
+    uint32_t enable = write ? 1u : 2u;
+    if (!(watch & enable))
+        return false;
+
+    /* WatchLo compares the virtual address on an eight-byte granule.
+     * WatchHi qualifies the match by the current address-space identifier. */
+    uint8_t watch_asid = (uint8_t)c->cp0[CP0_WATCHHI];
+    uint8_t current_asid = (uint8_t)c->cp0[CP0_ENTRYHI];
+    if (watch_asid != current_asid)
+        return false;
+
+    uint32_t first = (uint32_t)address;
+    uint32_t last = first + (size ? size - 1u : 0u);
+    uint32_t watched = watch & 0xfffffff8u;
+    return (first & 0xfffffff8u) == watched ||
+           (last & 0xfffffff8u) == watched ||
+           (first < watched && last > watched);
+}
+
 static bool read_mem(N64Cpu *c,N64Machine *m,uint64_t a,unsigned size,uint64_t *v,unsigned *fault)
 {
     uint32_t p;
     if(size>1 && ((uint32_t)a&(size-1))) { *fault=4; return false; }
     int tr=translate_address(c,a,false,&p);
     if(tr<=0) { *fault=(tr==0||tr==-1)?2u:4u; return false; }
+    if (cpu_watch_match(c, a, size, false)) { *fault = 23u; return false; }
     /* Cartridge ROM is reached through the PI domain, not RDRAM's cached
      * path. Charge the configured domain latency/pulse/page/release timing
      * before returning data so CPU fetches and loads contend with the RCP. */
@@ -671,6 +698,7 @@ static bool write_mem(N64Cpu *c,N64Machine *m,uint64_t a,unsigned size,uint64_t 
     if(size>1 && ((uint32_t)a&(size-1))) { *fault=5; return false; }
     int tr=translate_address(c,a,true,&p);
     if(tr<=0) { *fault=tr==0?3u:tr==-1?3u:tr==-2?1u:5u; return false; }
+    if (cpu_watch_match(c, a, size, true)) { *fault = 23u; return false; }
     bool ok;
     if(size==1)ok=n64_bus_write8(m,p,(uint8_t)v);
     else if(size==2)ok=n64_bus_write16(m,p,(uint16_t)v);

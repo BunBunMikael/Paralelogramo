@@ -553,6 +553,45 @@ static void test_vr4300_variable_doubleword_shifts(void)
 }
 
 
+static void test_vr4300_tlb_refill_and_invalid_vectors(void)
+{
+    uint8_t bytes[0x80] = {0x80,0x37,0x12,0x40};
+    char path[64]; write_temp_rom(bytes,sizeof(bytes),path);
+    RomImage rom={0}; assert(rom_load(&rom,path));
+    N64Machine machine={0}; assert(n64_machine_init(&machine,&rom));
+    const uint32_t load = enc_i(0x23,8,9,0);
+    assert(n64_bus_write32(&machine,0x100u,load));
+
+    N64Cpu cpu; n64_cpu_reset(&cpu);
+    cpu.pc=0xffffffff80000100ull; cpu.next_pc=cpu.pc+4u;
+    cpu.gpr[8]=0x00400000u; /* No matching TLB entry: refill exception. */
+    assert(!n64_cpu_step(&cpu,&machine));
+    assert(cpu.pc==0xffffffff80000000ull);
+    assert(((cpu.cp0[13]>>2)&31u)==2u);
+
+    /* A matching VPN with V=0 is TLB-invalid, not a refill miss. */
+    n64_cpu_reset(&cpu);
+    cpu.pc=0xffffffff80000100ull; cpu.next_pc=cpu.pc+4u;
+    cpu.gpr[8]=0x00400000u;
+    cpu.tlb[3].entry_hi=0x00400000u;
+    cpu.tlb[3].entry_lo0=0u;
+    cpu.tlb[3].entry_lo1=0u;
+    assert(!n64_cpu_step(&cpu,&machine));
+    assert(cpu.pc==0xffffffff80000180ull);
+    assert(((cpu.cp0[13]>>2)&31u)==2u);
+
+    /* BEV selects the boot exception vectors for both paths. */
+    n64_cpu_reset(&cpu);
+    cpu.cp0[12] |= 1ull<<22;
+    cpu.pc=0xffffffff80000100ull; cpu.next_pc=cpu.pc+4u;
+    cpu.gpr[8]=0x00400000u;
+    assert(!n64_cpu_step(&cpu,&machine));
+    assert(cpu.pc==0xffffffffbfc00200ull);
+
+    n64_machine_destroy(&machine); rom_unload(&rom); unlink(path);
+}
+
+
 static void test_vr4300_eret_error_level_and_exception_level(void)
 {
     uint8_t bytes[0x80] = {0x80,0x37,0x12,0x40};
@@ -1566,6 +1605,7 @@ int main(void)
     test_vr4300_ll_sc_exact_address_reservation();
     test_vr4300_ll_sc_dma_and_store_invalidation();
     test_vr4300_variable_doubleword_shifts();
+    test_vr4300_tlb_refill_and_invalid_vectors();
     test_vr4300_eret_error_level_and_exception_level();
     test_vr4300_cop1_register_transfers();
     test_vr4300_cop1_single_precision_arithmetic();

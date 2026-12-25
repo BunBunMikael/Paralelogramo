@@ -443,8 +443,34 @@ static void exception(N64Cpu *c, unsigned code, uint64_t bad, bool in_delay_slot
         c->cp0[CP0_EPC] = in_delay_slot ? branch_pc : c->pc;
         c->cp0[CP0_STATUS] |= 2u;
     }
-    c->pc = (c->cp0[CP0_STATUS] & (1ull << 22))
-        ? 0xffffffffbfc00380ull : 0xffffffff80000180ull;
+    /* A TLB miss has a dedicated refill vector when EXL was clear.
+     * A matching-but-invalid entry (or a modified exception) uses the
+     * general exception vector instead. Compare VPNs with each entry's
+     * variable page mask and honor the paired EntryLo global bits. */
+    bool tlb_refill = false;
+    if ((code == 2u || code == 3u) && !(c->cp0[CP0_STATUS] & 2u)) {
+        uint32_t vaddr = (uint32_t)bad;
+        uint8_t asid = (uint8_t)c->cp0[CP0_ENTRYHI];
+        bool matched = false;
+        for (unsigned i = 0; i < 32u; i++) {
+            const N64TlbEntry *entry = &c->tlb[i];
+            uint32_t mask = (entry->page_mask & 0x01ffe000u) | 0x1fffu;
+            if ((vaddr & ~mask) != (entry->entry_hi & ~mask))
+                continue;
+            bool global = (entry->entry_lo0 & 1u) && (entry->entry_lo1 & 1u);
+            if (!global && (uint8_t)entry->entry_hi != asid)
+                continue;
+            matched = true;
+            break;
+        }
+        tlb_refill = !matched;
+    }
+
+    bool bev = (c->cp0[CP0_STATUS] & (1ull << 22)) != 0;
+    if (tlb_refill)
+        c->pc = bev ? 0xffffffffbfc00200ull : 0xffffffff80000000ull;
+    else
+        c->pc = bev ? 0xffffffffbfc00380ull : 0xffffffff80000180ull;
     c->next_pc = c->pc + 4;
 }
 

@@ -1209,8 +1209,14 @@ static void test_sp_task_control_registers(void)
 
 static void test_sp_dma_invalidates_ll_reservation(void)
 {
+    uint8_t rom_bytes[0x1001] = {0x80, 0x37, 0x12, 0x40};
+    char rom_path[64];
+    write_temp_rom(rom_bytes, sizeof(rom_bytes), rom_path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, rom_path));
+
     N64Machine machine;
-    assert(n64_machine_init(&machine, NULL));
+    assert(n64_machine_init(&machine, &rom));
 
     /* Seed SP DMEM, then DMA it into RDRAM through the shared MMIO path. */
     assert(n64_bus_write32(&machine, 0x04000000u, 0xaabbccddu));
@@ -1245,6 +1251,7 @@ static void test_sp_dma_invalidates_ll_reservation(void)
     assert(n64_bus_read32(&machine, dram_address, &value) && value == 0xaabbccddu);
 
     n64_machine_destroy(&machine);
+    rom_unload(&rom);
 }
 
 static void test_rdram_register_interface(void)

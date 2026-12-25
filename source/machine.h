@@ -55,6 +55,13 @@ typedef struct {
 } N64PiDma;
 
 typedef struct {
+    uint32_t dram_address;
+    uint64_t cycles_remaining;
+    bool active;
+    bool dram_to_pif;
+} N64SiDma;
+
+typedef struct {
     uint32_t address;
     uint32_t length;
     uint64_t cycles_remaining;
@@ -97,6 +104,7 @@ typedef struct {
     uint32_t pi_regs[13];
     N64PiDma pi_dma;
     uint32_t si_regs[8];
+    N64SiDma si_dma;
     uint32_t ri_regs[8];
     bool ri_current_loaded;
     uint32_t rdram_regs[4][16];

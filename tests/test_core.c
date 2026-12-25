@@ -310,11 +310,26 @@ static void test_sp_and_si_dma(void)
     assert(n64_bus_write32(&machine, 0x304u, 0x01020304u));
     assert(n64_bus_write32(&machine, 0x04800000u, 0x300u));
     assert(n64_bus_write32(&machine, 0x04800010u, 0x1fc007c0u));
+    uint32_t si_status = 0;
+    assert(n64_bus_read32(&machine, 0x04800018u, &si_status));
+    assert(si_status & 1u);
+    assert(!(machine.mi_intr & N64_MI_INTR_SI));
+    n64_machine_advance_cycles(&machine, 0x8ffu);
+    assert(machine.si_dma.active);
+    assert(n64_bus_read32(&machine, 0x1fc007c0u, &word) && word == 0u);
+    n64_machine_advance_cycles(&machine, 1u);
+    assert(!machine.si_dma.active);
     assert(n64_bus_read32(&machine, 0x1fc007c0u, &word) && word == 0xaabbccddu);
     assert(machine.mi_intr & N64_MI_INTR_SI);
+    assert(n64_bus_read32(&machine, 0x04800018u, &si_status));
+    assert((si_status & 0x1001u) == 0x1000u);
+    assert(n64_bus_write32(&machine, 0x04800018u, 0u));
+    assert(!(machine.mi_intr & N64_MI_INTR_SI));
 
     assert(n64_bus_write32(&machine, 0x04800000u, 0x400u));
     assert(n64_bus_write32(&machine, 0x04800004u, 0x1fc007c0u));
+    assert(machine.si_dma.active);
+    n64_machine_advance_cycles(&machine, 0x900u);
     assert(n64_bus_read32(&machine, 0x400u, &word) && word == 0xaabbccddu);
 
     n64_machine_destroy(&machine);

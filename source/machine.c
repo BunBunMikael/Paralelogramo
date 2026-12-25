@@ -398,9 +398,9 @@ void n64_machine_pif_challenge(N64Machine *m)
     m->pif_ram[63]&=(uint8_t)~0x02u;
 }
 
-static void si_dma(N64Machine *m, bool dram_to_pif)
+static void si_complete_dma(N64Machine *m, bool dram_to_pif)
 {
-    uint32_t dram = m->si_regs[0] & 0x00fffff8u;
+    uint32_t dram = m->si_dma.dram_address;
     if (dram <= m->rdram_size && 64u <= m->rdram_size - dram) {
         if (dram_to_pif) {
             memcpy(m->pif_ram, m->rdram + dram, N64_PIF_RAM_SIZE);
@@ -415,7 +415,25 @@ static void si_dma(N64Machine *m, bool dram_to_pif)
         }
         n64_machine_raise_interrupt(m, N64_MI_INTR_SI);
     }
-    m->si_regs[6] = 0; /* SI_STATUS: DMA complete */
+    m->si_regs[6] &= ~0x03u; /* Clear DMA_BUSY and RD_BUSY. */
+    m->si_regs[6] |= 0x1000u; /* SI interrupt latch. */
+    m->si_dma.active = false;
+    m->si_dma.cycles_remaining = 0;
+}
+
+static void si_begin_dma(N64Machine *m, bool dram_to_pif)
+{
+    if (m->si_dma.active) {
+        m->si_regs[6] |= 0x08u; /* DMA_ERROR while SI is occupied. */
+        return;
+    }
+    m->si_dma.dram_address = m->si_regs[0] & 0x00fffff8u;
+    m->si_dma.dram_to_pif = dram_to_pif;
+    m->si_dma.cycles_remaining = 0x900u;
+    m->si_dma.active = true;
+    m->si_regs[6] &= ~(0x1000u | 0x08u);
+    m->si_regs[6] |= 0x01u; /* DMA_BUSY. */
+    n64_machine_clear_interrupt(m, N64_MI_INTR_SI);
 }
 
 static uint32_t ai_clock_hz(const N64Machine *m)
@@ -875,12 +893,19 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
         if (index == 0) { m->si_regs[0] = value & 0x00fffff8u; return true; }
         if (index == 1) {
             m->si_regs[1] = value;
-            if (value == N64_PIF_BASE) si_dma(m, false);
+            if (value == N64_PIF_BASE) si_begin_dma(m, false);
             return true;
         }
         if (index == 4) {
             m->si_regs[4] = value;
-            if (value == N64_PIF_BASE) si_dma(m, true);
+            if (value == N64_PIF_BASE) si_begin_dma(m, true);
+            return true;
+        }
+        if (index == 6) {
+            if (value == 0u) {
+                m->si_regs[6] &= ~0x1000u;
+                n64_machine_clear_interrupt(m, N64_MI_INTR_SI);
+            }
             return true;
         }
         return false;
@@ -1007,6 +1032,8 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
         }
         if (machine->pi_dma.active && machine->pi_dma.cycles_remaining < step)
             step = (uint32_t)machine->pi_dma.cycles_remaining;
+        if (machine->si_dma.active && machine->si_dma.cycles_remaining < step)
+            step = (uint32_t)machine->si_dma.cycles_remaining;
 
         machine->cycles += step;
         machine->vi_cycle_accumulator += step;
@@ -1018,6 +1045,15 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
                 pi_complete_dma(machine);
             } else {
                 machine->pi_dma.cycles_remaining -= step;
+            }
+        }
+        if (machine->si_dma.active) {
+            if (machine->si_dma.cycles_remaining <= step) {
+                bool dram_to_pif = machine->si_dma.dram_to_pif;
+                machine->si_dma.cycles_remaining = 0;
+                si_complete_dma(machine, dram_to_pif);
+            } else {
+                machine->si_dma.cycles_remaining -= step;
             }
         }
 

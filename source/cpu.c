@@ -762,8 +762,14 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         case 0x04: result=sx32((uint32_t)b << (a & 31)); write_rd=true; break;
         case 0x06: result=sx32((uint32_t)b >> (a & 31)); write_rd=true; break;
         case 0x07: result=sx32((uint32_t)((int32_t)b >> (a & 31))); write_rd=true; break;
-        case 0x08: c->next_pc=a; c->delay_slot=true; c->branch_pc=old_pc; break;
-        case 0x09: result=c->next_pc; write_rd=true; c->next_pc=a; c->delay_slot=true; c->branch_pc=old_pc; break;
+        case 0x08:
+            if ((a & 3u) != 0u) { take_exception = true; exc = 4u; }
+            else { c->next_pc=a; c->delay_slot=true; c->branch_pc=old_pc; }
+            break;
+        case 0x09:
+            if ((a & 3u) != 0u) { take_exception = true; exc = 4u; }
+            else { result=c->next_pc; write_rd=true; c->next_pc=a; c->delay_slot=true; c->branch_pc=old_pc; }
+            break;
         case 0x0c: take_exception=true; exc=8; break;
         case 0x0d: take_exception=true; exc=9; break;
         case 0x0a: if (b == 0u) { result = a; write_rd = true; } break;

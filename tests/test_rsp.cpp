@@ -47,8 +47,8 @@ int main()
 
     n64_rsp_reset();
 
-    /* RSP DMA clips a row at the 4 KiB bank boundary. The untransferred
-     * remainder is not written at DMEM offset zero. */
+    /* RSP DMA wraps within the selected 4 KiB DMEM bank. */
+
     memset(machine.sp_mem, 0, sizeof(machine.sp_mem));
     memset(machine.rdram, 0, machine.rdram_size);
     for (unsigned i = 0; i < 16; i++)
@@ -72,7 +72,7 @@ int main()
         if (address >= 0x04001000u)
             address -= 0x1000u;
         assert(n64_bus_read8(&machine, address, &value));
-        assert(value == ((i < 8u) ? (uint8_t)(0xa0u + i) : 0u));
+        assert(value == (uint8_t)(0xa0u + i));
     }
 
     n64_rsp_reset();

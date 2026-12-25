@@ -1734,6 +1734,63 @@ static void test_generic_pif_challenge_complements_all_nibbles(void)
     unlink(path);
 }
 
+static void test_rumble_pak_joybus_protocol(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+    machine.controller[0].connected = true;
+
+    machine.pif_ram[0] = 1u;
+    machine.pif_ram[1] = 3u;
+    machine.pif_ram[2] = 0x00u;
+    machine.pif_ram[6] = 0xfeu;
+    assert(n64_bus_write32(&machine, 0x1fc007fcu, 1u));
+    assert(n64_bus_write32(&machine, 0x04800000u, 0x500u));
+    assert(n64_bus_write32(&machine, 0x04800010u, 0x1fc007c0u));
+    n64_machine_advance_cycles(&machine, 0x900u);
+    assert(machine.pif_ram[3] == 0x05u);
+    assert(machine.pif_ram[4] == 0x00u);
+    assert(machine.pif_ram[5] == 0x01u);
+
+    memset(machine.pif_ram, 0, sizeof(machine.pif_ram));
+    machine.pif_ram[0] = 3u;
+    machine.pif_ram[1] = 33u;
+    machine.pif_ram[2] = 0x02u;
+    machine.pif_ram[3] = 0x80u;
+    machine.pif_ram[4] = 0x01u;
+    machine.pif_ram[38] = 0xfeu;
+    assert(n64_bus_write32(&machine, 0x1fc007fcu, 1u));
+    assert(n64_bus_write32(&machine, 0x04800000u, 0x600u));
+    assert(n64_bus_write32(&machine, 0x04800010u, 0x1fc007c0u));
+    n64_machine_advance_cycles(&machine, 0x900u);
+    for (unsigned i = 0; i < 32u; i++)
+        assert(machine.pif_ram[5u + i] == 0x80u);
+    assert(machine.pif_ram[37] == 0xb8u);
+
+    memset(machine.pif_ram, 0, sizeof(machine.pif_ram));
+    machine.pif_ram[0] = 35u;
+    machine.pif_ram[1] = 1u;
+    machine.pif_ram[2] = 0x03u;
+    machine.pif_ram[3] = 0xc0u;
+    machine.pif_ram[4] = 0x1bu;
+    machine.pif_ram[5] = 1u;
+    machine.pif_ram[38] = 0xfeu;
+    assert(n64_bus_write32(&machine, 0x1fc007fcu, 1u));
+    assert(n64_bus_write32(&machine, 0x04800000u, 0x700u));
+    assert(n64_bus_write32(&machine, 0x04800010u, 0x1fc007c0u));
+    n64_machine_advance_cycles(&machine, 0x900u);
+    assert(machine.controller[0].rumble_active);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_pif_controller_read(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -1841,6 +1898,7 @@ int main(void)
     test_cic_6105_pif_challenge();
     test_generic_pif_challenge_complements_all_nibbles();
     test_pif_controller_read();
+    test_rumble_pak_joybus_protocol();
     puts("Paralelogramo core tests passed.");
     return 0;
 }

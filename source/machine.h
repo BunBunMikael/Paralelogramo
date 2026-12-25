@@ -45,6 +45,8 @@ typedef struct {
     int8_t stick_x;
     int8_t stick_y;
     bool connected;
+    bool rumble_active;
+    bool pak_address_error;
 } N64ControllerState;
 
 typedef struct {

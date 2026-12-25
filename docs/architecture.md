@@ -122,3 +122,14 @@ libnx on every input poll. Disconnects clear the corresponding button and
 analog state immediately. Joybus controller status and button-read commands
 now return the channel's no-device error when no controller is connected;
 connected controllers report the standard no-accessory status.
+
+ 
+## Rumble Pak
+
+Each connected controller exposes a non-persistent Rumble Pak. Joybus identify
+reports the accessory-present bit; accessory reads validate the 5-bit address
+checksum and return the Rumble Pak probe signature at 0x8000. Writes to 0xC000
+update the motor latch, and accessory data blocks use the N64 CRC-8 polynomial
+0x85. The Switch frontend maps the motor latch to native HID vibration devices,
+including paired actuators and GameCube ERM controllers. Controller Pak save
+storage remains deferred.

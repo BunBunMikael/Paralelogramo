@@ -336,6 +336,34 @@ static void pif_parse_joybus(N64Machine *m)
     m->pif_ram[63] &= (uint8_t)~0x01u;
 }
 
+
+static uint8_t joybus_accessory_data_crc(const uint8_t *data)
+{
+    uint8_t crc = 0;
+    for (unsigned i = 0; i < 32u; i++) {
+        uint8_t value = data[i];
+        for (unsigned bit = 0; bit < 8u; bit++) {
+            bool feedback = ((crc ^ value) & 0x80u) != 0;
+            crc <<= 1;
+            if (feedback)
+                crc ^= 0x85u;
+            value <<= 1;
+        }
+    }
+    return crc;
+}
+
+static uint8_t joybus_accessory_address_crc(uint16_t address)
+{
+    uint8_t crc = 0;
+    for (int bit = 15; bit >= 5; bit--) {
+        bool feedback = (((address >> bit) & 1u) ^ ((crc >> 4) & 1u)) != 0;
+        crc = (uint8_t)((crc << 1) & 0x1fu);
+        if (feedback)
+            crc ^= 0x15u;
+    }
+    return crc;
+}
 static void pif_run_joybus(N64Machine *m)
 {
     for (int channel = 4; channel >= 0; channel--) {
@@ -364,17 +392,52 @@ static void pif_run_joybus(N64Machine *m)
         unsigned output = input + send_len;
         bool valid = false;
         if (channel < 4 && send_len >= 1u) {
-            const N64ControllerState *pad = &m->controller[channel];
-            if (pad->connected && command == 0x00u && recv_len >= 3u) {
+            N64ControllerState *pad = &m->controller[channel];
+            if (pad->connected && (command == 0x00u || command == 0xffu) && recv_len >= 3u) {
                 m->pif_ram[output + 0u] = 0x05u;
                 m->pif_ram[output + 1u] = 0x00u;
-                m->pif_ram[output + 2u] = 0x00u;
+                m->pif_ram[output + 2u] = (uint8_t)(0x01u | (pad->pak_address_error ? 0x04u : 0u));
+                pad->pak_address_error = false;
                 valid = true;
             } else if (pad->connected && command == 0x01u && recv_len >= 4u) {
                 m->pif_ram[output + 0u] = (uint8_t)(pad->buttons >> 8);
                 m->pif_ram[output + 1u] = (uint8_t)pad->buttons;
                 m->pif_ram[output + 2u] = (uint8_t)pad->stick_x;
                 m->pif_ram[output + 3u] = (uint8_t)pad->stick_y;
+                valid = true;
+            } else if (pad->connected && command == 0x02u &&
+                       send_len >= 3u && recv_len >= 33u) {
+                uint16_t address = (uint16_t)((m->pif_ram[input + 1u] << 8) |
+                                               m->pif_ram[input + 2u]);
+                uint16_t block = address & 0xffe0u;
+                bool address_valid = (address & 0x1fu) ==
+                                     joybus_accessory_address_crc(block);
+                uint8_t *data = m->pif_ram + output;
+                memset(data, 0, 32u);
+                if (address_valid && block == 0x8000u)
+                    memset(data, 0x80, 32u);
+                if (address_valid)
+                    data[32] = joybus_accessory_data_crc(data);
+                else {
+                    data[32] = 0xffu;
+                    pad->pak_address_error = true;
+                }
+                valid = true;
+            } else if (pad->connected && command == 0x03u &&
+                       send_len >= 35u && recv_len >= 1u) {
+                uint16_t address = (uint16_t)((m->pif_ram[input + 1u] << 8) |
+                                               m->pif_ram[input + 2u]);
+                uint16_t block = address & 0xffe0u;
+                bool address_valid = (address & 0x1fu) ==
+                                     joybus_accessory_address_crc(block);
+                const uint8_t *data = m->pif_ram + input + 3u;
+                if (address_valid && block == 0xc000u)
+                    pad->rumble_active = (data[0] & 1u) != 0;
+                m->pif_ram[output] = joybus_accessory_data_crc(data);
+                if (!address_valid) {
+                    m->pif_ram[output] ^= 0xffu;
+                    pad->pak_address_error = true;
+                }
                 valid = true;
             }
         }

@@ -158,8 +158,12 @@ void n64_machine_rdp_flush(N64Machine *m)
             /* Each 64-bit RDP command word consumes DP pipeline time.
              * SYNC_FULL records a fence at the end of all preceding work;
              * the interrupt is raised later by the shared machine scheduler. */
-            if (opcode >= 8u)
+            if (opcode >= 8u) {
+                /* New work cannot be scheduled in already elapsed idle time. */
+                if (m->dpc_cycles_total < m->dpc_cycles_elapsed)
+                    m->dpc_cycles_total = m->dpc_cycles_elapsed;
                 m->dpc_cycles_total += (uint64_t)command_words * 2u;
+            }
             if (opcode == 0x29u) {
                 uint16_t tail = (uint16_t)((m->dpc_sync_head +
                                             m->dpc_sync_count) & 255u);

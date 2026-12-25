@@ -1059,7 +1059,12 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         else if (rs==2) { result=rd==31u?c->fcr31:0u; write_rt=true; }
         else if (rs==4) fpr_write32(c,rd,(uint32_t)b);
         else if (rs==5) fpr_write64(c,rd,b);
-        else if (rs==6 && rd==31u) c->fcr31=(uint32_t)b;
+        else if (rs==6 && rd==31u) {
+            /* FCSR Cause and reserved fields are hardware-owned. Software
+             * controls rounding, sticky flags, enables, and FCC/FS state. */
+            const uint32_t writable = 0xff800fffu;
+            c->fcr31 = (c->fcr31 & ~writable) | ((uint32_t)b & writable);
+        }
         else if (rs==8) {
             unsigned cc=(rt>>2)&7u;
             unsigned cc_bit=cc==0u?23u:24u+cc;

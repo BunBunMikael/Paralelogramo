@@ -110,8 +110,16 @@ extern "C" const uint8_t *n64_rdp_vulkan_scanout(void *opaque, uint32_t current_
     if (height) *height = 0;
     if (!backend || !backend->processor || !width || !height)
         return nullptr;
-    backend->processor->set_vi_register(RDP::VIRegister::VCurrentLine, current_line);
-    backend->processor->scanout_sync(backend->pixels, *width, *height);
+    backend->processor->set_vi_register(RDP::VIRegister::VCurrentLine, current_line & 1u);
+
+    /* Match the N64 field-selection path used by the ares integration. Keep
+     * the last valid image when VI registers temporarily describe a blank or
+     * degenerate frame (common during mode changes and boot-time setup). */
+    RDP::ScanoutOptions options;
+    options.persist_frame_on_invalid_input = true;
+    options.upscale_deinterlacing = true;
+    options.blend_previous_frame = false;
+    backend->processor->scanout_sync(backend->pixels, *width, *height, options);
     if (backend->pixels.empty() || !*width || !*height)
         return nullptr;
     return reinterpret_cast<const uint8_t *>(backend->pixels.data());

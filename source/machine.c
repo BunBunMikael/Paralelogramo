@@ -228,7 +228,7 @@ static void sp_dma_transfer_block(N64Machine *m, N64SpDma *dma)
     uint32_t row = dma->blocks_transferred / blocks_per_row;
     uint32_t column = dma->blocks_transferred % blocks_per_row;
     uint32_t mem = (dma->sp_address & 0x1000u) |
-                   ((dma->sp_address + column * 8u) & 0x0ff8u);
+                   ((dma->sp_address + dma->blocks_transferred * 8u) & 0x0ff8u);
     uint32_t dram = (dma->dram_address + row * (dma->length + dma->skip) +
                      column * 8u) & 0x00fffff8u;
     uint32_t rdram_mask = (uint32_t)(m->rdram_size - 1u);
@@ -256,7 +256,7 @@ static void sp_dma_transfer_block(N64Machine *m, N64SpDma *dma)
     uint32_t completed_rows = dma->blocks_transferred / blocks_per_row;
     uint32_t completed_columns = dma->blocks_transferred % blocks_per_row;
     m->sp_regs[0] = (dma->sp_address & 0x1000u) |
-                    ((dma->sp_address + completed_columns * 8u) & 0x0ff8u);
+                    ((dma->sp_address + dma->blocks_transferred * 8u) & 0x0ff8u);
     if (completed_columns == 0u && dma->blocks_transferred < blocks_per_row_total)
         m->sp_regs[1] = (dma->dram_address +
                          completed_rows * (dma->length + dma->skip)) & 0x00fffff8u;
@@ -307,7 +307,7 @@ static void sp_dma_advance(N64Machine *m, uint32_t cycles)
     if (dma->cycles_remaining != 0u) return;
 
     m->sp_regs[0] = (dma->sp_address & 0x1000u) |
-                    ((dma->sp_address + dma->length) & 0x0ff8u);
+                    ((dma->sp_address + dma->length * dma->count) & 0x0ff8u);
     m->sp_regs[1] = (dma->dram_address +
                      dma->count * (dma->length + dma->skip)) & 0x00fffff8u;
     m->sp_regs[dma->dram_to_sp ? 2u : 3u] = 0x0ff8u;

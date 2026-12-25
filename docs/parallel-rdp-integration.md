@@ -47,3 +47,8 @@ The RSP implementation reference is pinned at `third_party/parallel-rsp`, upstre
 ## VI scanout behavior
 
 The synchronous scanout path passes the VI field-select bit to ParaLLEl-RDP and enables persistent-frame behavior for invalid/degenerate VI input. H_START and X_SCALE are captured at VI half-line boundaries and replayed through ParaLLEl-RDP's per-scanline register interface before scanout, preserving raster changes instead of collapsing each field to the final register values. This preserves the last valid image while software is programming VI timing or switching display modes. Deinterlacing uses ParaLLEl-RDP's field-aware upscale path rather than weaving stale fields together. This remains a synchronous readback path; asynchronous scanout is still future integration work.
+
+
+### Asynchronous VI readback
+
+The Switch wrapper uses two ParaLLEl-RDP `VIScanoutBuffer` allocations. Each frame it harvests the previous transfer through its fence and host mapping, then queues the next scanout into the other buffer. This removes the per-frame synchronous `scanout_sync()` wait from the frontend path and overlaps GPU scanout transfer with subsequent emulation/render work. The frontend receives the latest completed frame (one transfer of latency).

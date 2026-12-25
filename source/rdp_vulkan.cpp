@@ -28,6 +28,11 @@ struct N64RdpVulkan
     Vulkan::Device device;
     RDP::CommandProcessor *processor = nullptr;
     std::vector<RDP::RGBA> pixels;
+    RDP::VIScanoutBuffer scanout_buffers[2];
+    bool scanout_pending[2] = {false, false};
+    unsigned scanout_write_index = 0;
+    unsigned output_width = 0;
+    unsigned output_height = 0;
     std::atomic<const char *> error{nullptr};
     Validation validation;
 
@@ -147,16 +152,43 @@ extern "C" const uint8_t *n64_rdp_vulkan_scanout(void *opaque, uint32_t current_
         backend->processor->end_vi_register_per_scanline();
     }
 
-    /* Match the N64 field-selection path used by the ares integration. Keep
-     * the last valid image when VI registers temporarily describe a blank or
-     * degenerate frame (common during mode changes and boot-time setup). */
+    /* Harvest the previous frame's asynchronous GPU readback before queuing
+     * this frame. Two independent host-visible buffers let the RDP render and
+     * transfer the next scanout while the CPU presents the completed one. */
     RDP::ScanoutOptions options;
     options.persist_frame_on_invalid_input = true;
     options.upscale_deinterlacing = true;
     options.blend_previous_frame = false;
-    backend->processor->scanout_sync(backend->pixels, *width, *height, options);
+
+    unsigned read_index = backend->scanout_write_index ^ 1u;
+    if (backend->scanout_pending[read_index]) {
+        auto &completed = backend->scanout_buffers[read_index];
+        if (completed.width && completed.height && completed.buffer && completed.fence) {
+            completed.fence->wait();
+            size_t bytes = size_t(completed.width) * completed.height * sizeof(uint32_t);
+            backend->pixels.resize(size_t(completed.width) * completed.height);
+            void *mapped = backend->device.map_host_buffer(*completed.buffer, Vulkan::MEMORY_ACCESS_READ_BIT);
+            if (mapped) {
+                memcpy(backend->pixels.data(), mapped, bytes);
+                backend->device.unmap_host_buffer(*completed.buffer, Vulkan::MEMORY_ACCESS_READ_BIT);
+                backend->output_width = completed.width;
+                backend->output_height = completed.height;
+            }
+        }
+        backend->scanout_pending[read_index] = false;
+    }
+
+    unsigned write_index = backend->scanout_write_index;
+    auto &next = backend->scanout_buffers[write_index];
+    backend->processor->scanout_async_buffer(next, options);
+    backend->scanout_pending[write_index] = next.width != 0 && next.height != 0 &&
+                                              bool(next.buffer) && bool(next.fence);
+    backend->scanout_write_index ^= 1u;
+
     backend->processor->set_vi_register(RDP::VIRegister::HStart, current_hstart);
     backend->processor->set_vi_register(RDP::VIRegister::XScale, current_xscale);
+    *width = backend->output_width;
+    *height = backend->output_height;
     if (backend->pixels.empty() || !*width || !*height)
         return nullptr;
     return reinterpret_cast<const uint8_t *>(backend->pixels.data());

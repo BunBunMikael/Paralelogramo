@@ -37,3 +37,6 @@ during normal emulation time, including while the VR4300 is in WAIT. Fractional
 clock phase is retained between scheduler slices; there is no second RSP clock
 in the frontend instruction loop. A host regression case covers task submission
 and BREAK completion through the shared timeline.
+
+
+The RDP frontend now uses double-buffered asynchronous VI scanout readback. A completed transfer is fence-waited and copied from Granite's host-visible buffer while the next frame's scanout is queued into the other buffer. The presented image is the most recently completed readback, so initial output may take one frame to appear.

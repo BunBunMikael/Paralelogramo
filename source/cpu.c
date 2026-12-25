@@ -515,8 +515,9 @@ static void write_cp0_register(N64Cpu *c, unsigned rd, uint64_t value, bool wide
 
 static void exception(N64Cpu *c, unsigned code, uint64_t bad, bool in_delay_slot, uint64_t branch_pc)
 {
-    if ((code >= 1u && code <= 5u) || code == 23u) {
+    if ((code >= 1u && code <= 5u) || code == 23u)
         c->cp0[CP0_BADVADDR] = bad;
+    if (code >= 1u && code <= 5u) {
         c->cp0[CP0_CONTEXT] = (c->cp0[CP0_CONTEXT] & ~0x007ffff0ull) |
                               ((bad >> 9) & 0x007ffff0ull);
         c->cp0[CP0_XCONTEXT] = (c->cp0[CP0_XCONTEXT] & ~0x7ffffff0ull) |

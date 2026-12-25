@@ -1679,6 +1679,8 @@ static void test_hle_boot_and_cic_detection(void)
     assert(cpu.gpr[29]==0xffffffffa4001ff0ull);
     assert(machine.pif_boot_state==N64_PIF_BOOT_HLE_READY);
     assert(machine.pif_rom_lockout && machine.pif_reset_enabled);
+    assert(machine.pif_ram[0x26u]==machine.cic_seed);
+    assert(machine.pif_ram[0x27u]==machine.cic_seed);
     uint32_t word=0;
     assert(n64_bus_read32(&machine,0x80000400u,&word) && word==0x24080001u);
     n64_machine_destroy(&machine);
@@ -1701,6 +1703,8 @@ static void test_cic_6105_pif_challenge(void)
     n64_machine_pif_challenge(&machine);
     assert((machine.pif_ram[63]&0x02u)==0);
     assert(machine.pif_ram[0x30]!=0x03u);
+    assert(machine.pif_ram[0x3eu]==0u);
+    assert(machine.pif_ram[0x2eu]==0u && machine.pif_ram[0x2fu]==0u);
     n64_machine_destroy(&machine);
     rom_unload(&rom);
     unlink(path);

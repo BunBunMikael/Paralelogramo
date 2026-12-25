@@ -646,6 +646,8 @@ bool n64_cpu_boot_hle(N64Cpu *cpu,N64Machine *machine)
     machine->pif_rom_lockout=true;
     machine->pif_reset_enabled=true;
     memset(machine->pif_ram,0,sizeof(machine->pif_ram));
+    machine->pif_ram[0x26u]=machine->cic_seed;
+    machine->pif_ram[0x27u]=machine->cic_seed;
     machine->pif_ram[63]=0;
     return true;
 }
@@ -672,6 +674,8 @@ static void cpu_advance_clock(N64Cpu *c, N64Machine *m)
 bool n64_cpu_step(N64Cpu *c, N64Machine *m)
 {
     if (!c || !m || c->halted) return false;
+    if (m->pif_boot_state == N64_PIF_BOOT_HLE_READY)
+        m->pif_boot_state = N64_PIF_BOOT_RUNNING;
 
     /* WAIT suspends instruction retirement while the machine and RSP clocks
      * continue. An enabled interrupt wakes the CPU and is taken before the

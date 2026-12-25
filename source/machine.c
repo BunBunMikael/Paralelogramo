@@ -399,7 +399,7 @@ void n64_machine_pif_challenge(N64Machine *m)
             0xc,0x9,0x8,0x5,0x6,0x3,0xc,0x9
         };
         uint8_t key=0x0b,sel=0;
-        for(unsigned i=0;i<30;i++) {
+        for(unsigned i=0;i<28u;i++) {
             uint8_t data=(uint8_t)((key+5u*n[i])&0x0fu);
             n[i]=data;
             key=lut[((unsigned)sel<<4)|data];
@@ -415,8 +415,11 @@ void n64_machine_pif_challenge(N64Machine *m)
     } else {
         for(unsigned i=0;i<30;i++) n[i]=(uint8_t)(~n[i])&0x0fu;
     }
-    for(unsigned i=0;i<15;i++)
+    for(unsigned i=0;i<14u;i++)
         m->pif_ram[0x30u+i]=(uint8_t)((n[i*2]<<4)|n[i*2+1]);
+    m->pif_ram[0x3eu]=0;
+    m->pif_ram[0x2eu]=0;
+    m->pif_ram[0x2fu]=0;
     m->pif_ram[63]&=(uint8_t)~0x02u;
 }
 
@@ -950,7 +953,9 @@ static void detect_cic(N64Machine *m,const RomImage *rom)
     m->cic_bootcode_crc=crc32_ipl3(rom->data+0x40u,0xfc0u);
     switch(m->cic_bootcode_crc) {
     case 0x6170a4a1u: m->cic_model=N64_CIC_6101; m->cic_seed=0x3f; break;
-    case 0x90bb6cb5u: m->cic_model=N64_CIC_6102; m->cic_seed=0x3f; break;
+    case 0x90bb6cb5u:
+    case 0x009e9ea3u: /* CIC-7102 shares the 6102 seed and behavior. */
+        m->cic_model=N64_CIC_6102; m->cic_seed=0x3f; break;
     case 0x0b050ee0u: m->cic_model=N64_CIC_6103; m->cic_seed=0x78; break;
     case 0x98bc2c86u: m->cic_model=N64_CIC_6105; m->cic_seed=0x91; break;
     case 0xacc8580au: m->cic_model=N64_CIC_6106; m->cic_seed=0x85; break;

@@ -18,3 +18,13 @@ The first integration path avoids depending on copyrighted PIF ROM images and av
 This is a boot HLE, not a replacement PIF ROM or a full IPL3 emulator. It does not reproduce the CIC hello/seed serial protocol, validate the IPL2 checksum, implement warm-reset/NMI boot, or reproduce every CIC variant and region-specific behavior. Unknown IPL3 CRCs are labeled unknown and use the 6102-style seed fallback; this is compatibility fallback, not positive identification.
 
 The HLE entry point is exposed as `n64_cpu_boot_hle()` but is not yet called by the Switch frontend. The ROM-information screen remains the current UI. This path has not been compiled or run yet; host regression tests have been added for its handoff and challenge behavior.
+
+
+## CIC/PIF boot state
+
+The HLE handoff seeds PIF RAM bytes 0x26 and 0x27 from the detected CIC seed.
+The first retired VR4300 instruction transitions the PIF boot state from
+HLE-ready to running. CIC-6105 challenge processing emits the 28-nibble
+response, clears the two status bytes preceding the challenge window, and
+zeroes the unused final response byte. The known CIC-7102 IPL3 fingerprint is
+recognized as sharing the CIC-6102 seed and behavior.

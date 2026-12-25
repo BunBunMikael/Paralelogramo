@@ -1126,17 +1126,17 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
             c->branch_pc = 0;
         } else if (rs == 16u && fn == 0x01u) {
             unsigned i = (unsigned)c->cp0[CP0_INDEX] & 31u;
-            c->cp0[CP0_PAGEMASK] = c->tlb[i].page_mask;
-            c->cp0[CP0_ENTRYHI] = c->tlb[i].entry_hi;
-            c->cp0[2] = c->tlb[i].entry_lo0;
-            c->cp0[3] = c->tlb[i].entry_lo1;
+            c->cp0[CP0_PAGEMASK] = c->tlb[i].page_mask & 0x01ffe000u;
+            c->cp0[CP0_ENTRYHI] = c->tlb[i].entry_hi & 0xffffe0ffu;
+            c->cp0[CP0_ENTRYLO0] = c->tlb[i].entry_lo0 & 0x03ffffffu;
+            c->cp0[CP0_ENTRYLO1] = c->tlb[i].entry_lo1 & 0x03ffffffu;
         } else if (rs == 16u && (fn == 0x02u || fn == 0x06u)) {
             unsigned i = fn == 0x02u ? (unsigned)c->cp0[CP0_INDEX] & 31u
                                      : (unsigned)c->cp0[CP0_RANDOM] & 31u;
             c->tlb[i].page_mask = (uint32_t)c->cp0[CP0_PAGEMASK] & 0x01ffe000u;
-            c->tlb[i].entry_hi = (uint32_t)c->cp0[CP0_ENTRYHI];
-            c->tlb[i].entry_lo0 = (uint32_t)c->cp0[2] & 0x03ffffffu;
-            c->tlb[i].entry_lo1 = (uint32_t)c->cp0[3] & 0x03ffffffu;
+            c->tlb[i].entry_hi = (uint32_t)c->cp0[CP0_ENTRYHI] & 0xffffe0ffu;
+            c->tlb[i].entry_lo0 = (uint32_t)c->cp0[CP0_ENTRYLO0] & 0x03ffffffu;
+            c->tlb[i].entry_lo1 = (uint32_t)c->cp0[CP0_ENTRYLO1] & 0x03ffffffu;
         } else if (rs == 16u && fn == 0x08u) {
             c->cp0[CP0_INDEX] = 0x80000000u;
             for (unsigned i = 0; i < 32u; i++) {

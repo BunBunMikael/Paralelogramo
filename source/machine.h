@@ -46,6 +46,16 @@ typedef struct {
 } N64ControllerState;
 
 typedef struct {
+    uint32_t sp_address;
+    uint32_t dram_address;
+    uint32_t length;
+    uint32_t count;
+    uint32_t skip;
+    uint64_t cycles_remaining;
+    bool dram_to_sp;
+} N64SpDma;
+
+typedef struct {
     uint32_t dram_address;
     uint32_t cart_address;
     uint32_t length;
@@ -88,6 +98,9 @@ typedef struct {
     /* RSP local memories and memory-mapped register files. */
     uint32_t sp_mem[N64_SP_MEM_SIZE / sizeof(uint32_t)];
     uint32_t sp_regs[8];
+    N64SpDma sp_dma_queue[2];
+    uint8_t sp_dma_head;
+    uint8_t sp_dma_count;
     uint32_t dpc_regs[8];
     uint32_t *rdp_command_buffer;
     void *rdp_backend;

@@ -214,58 +214,77 @@ static bool rdram_copy_to_cart(N64Machine *m, uint32_t dram, uint32_t cart,
     return false;
 }
 
-static bool sp_dma(N64Machine *m, bool dram_to_sp, uint32_t length_reg)
+static bool sp_dma_execute(N64Machine *m, const N64SpDma *dma)
 {
-    if (!m->rdram || !m->rdram_size || (m->rdram_size & (m->rdram_size - 1u))) {
-        m->sp_regs[4] &= ~0x04u;
+    if (!m->rdram || !m->rdram_size ||
+        (m->rdram_size & (m->rdram_size - 1u)))
         return false;
-    }
-
-    uint32_t mem = m->sp_regs[0] & 0x1ff8u;
-    uint32_t dram = m->sp_regs[1] & 0x00fffff8u;
-    size_t length = ((size_t)(length_reg & 0x0fffu) + 1u + 7u) & ~(size_t)7u;
-    /* The local address wraps within its selected 4 KiB DMEM/IMEM bank.
-     * A transfer crossing the bank boundary continues at offset zero. */
-    unsigned count = ((length_reg >> 12) & 0xffu) + 1u;
-    size_t skip = (length_reg >> 20) & 0x0fffu;
+    uint32_t mem = dma->sp_address;
+    uint32_t dram = dma->dram_address;
     uint32_t rdram_mask = (uint32_t)(m->rdram_size - 1u);
     uint32_t bank_base = mem & 0x1000u;
-
-    for (unsigned block = 0; block < count; block++) {
+    for (unsigned block = 0; block < dma->count; block++) {
         uint32_t row_dram = dram & rdram_mask;
-        for (size_t i = 0; i < length; i++) {
+        for (size_t i = 0; i < dma->length; i++) {
             uint32_t local = bank_base | ((mem + (uint32_t)i) & 0x0fffu);
             uint32_t main = (row_dram + (uint32_t)i) & rdram_mask;
-            if (dram_to_sp)
-                sp_mem_write8(m, local, m->rdram[main]);
-            else
-                m->rdram[main] = sp_mem_read8(m, local);
+            if (dma->dram_to_sp) sp_mem_write8(m, local, m->rdram[main]);
+            else m->rdram[main] = sp_mem_read8(m, local);
         }
-
-        if (!dram_to_sp) {
-            size_t first = length;
+        if (!dma->dram_to_sp) {
+            size_t first = dma->length;
             if (first > m->rdram_size - row_dram) {
                 first = m->rdram_size - row_dram;
                 mark_rdram_write(m, row_dram, first);
-                mark_rdram_write(m, 0, length - first);
-            } else {
-                mark_rdram_write(m, row_dram, first);
-            }
+                mark_rdram_write(m, 0, dma->length - first);
+            } else mark_rdram_write(m, row_dram, first);
         }
-
-        mem = (mem & 0x1000u) | ((mem + (uint32_t)length) & 0x0ff8u);
-        dram = (dram + (uint32_t)length + (uint32_t)skip) & 0x00fffff8u;
+        mem = (mem & 0x1000u) | ((mem + dma->length) & 0x0ff8u);
+        dram = (dram + dma->length + dma->skip) & 0x00fffff8u;
     }
-
     m->sp_regs[0] = mem;
     m->sp_regs[1] = dram;
-    if (dram_to_sp)
-        m->sp_regs[2] = 0x0ff8u;
-    else
-        m->sp_regs[3] = 0x0ff8u;
-    m->sp_regs[4] &= ~0x04u;
+    m->sp_regs[dma->dram_to_sp ? 2u : 3u] = 0x0ff8u;
     return true;
 }
+
+static bool sp_dma(N64Machine *m, bool dram_to_sp, uint32_t length_reg)
+{
+    if (m->sp_dma_count >= 2u) {
+        m->sp_regs[4] |= 0x08u;
+        return false;
+    }
+    N64SpDma *dma = &m->sp_dma_queue[(m->sp_dma_head + m->sp_dma_count) & 1u];
+    dma->sp_address = m->sp_regs[0] & 0x1ff8u;
+    dma->dram_address = m->sp_regs[1] & 0x00fffff8u;
+    dma->length = ((length_reg & 0x0fffu) + 1u + 7u) & ~7u;
+    dma->count = ((length_reg >> 12) & 0xffu) + 1u;
+    dma->skip = (length_reg >> 20) & 0x0fffu;
+    dma->dram_to_sp = dram_to_sp;
+    dma->cycles_remaining = ((uint64_t)dma->length * dma->count / 8u) * 2u;
+    if (!dma->cycles_remaining) dma->cycles_remaining = 2u;
+    m->sp_dma_count++;
+    m->sp_regs[4] |= 0x04u;
+    if (m->sp_dma_count == 2u) m->sp_regs[4] |= 0x08u;
+    return true;
+}
+
+static void sp_dma_advance(N64Machine *m, uint32_t cycles)
+{
+    if (!m->sp_dma_count) return;
+    N64SpDma *dma = &m->sp_dma_queue[m->sp_dma_head];
+    if (dma->cycles_remaining > cycles) {
+        dma->cycles_remaining -= cycles;
+        return;
+    }
+    (void)sp_dma_execute(m, dma);
+    memset(dma, 0, sizeof(*dma));
+    m->sp_dma_head = (uint8_t)((m->sp_dma_head + 1u) & 1u);
+    m->sp_dma_count--;
+    if (!m->sp_dma_count) m->sp_regs[4] &= ~(0x04u | 0x08u);
+    else m->sp_regs[4] &= ~0x08u;
+}
+
 
 static void pif_parse_joybus(N64Machine *m)
 {
@@ -754,12 +773,8 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
         switch (index) {
         case 0: m->sp_regs[0] = value & 0x1fffu; return true;
         case 1: m->sp_regs[1] = value & 0x00ffffffu; return true;
-        case 2:
-            m->sp_regs[4] |= 0x04u;
-            return sp_dma(m, true, value);
-        case 3:
-            m->sp_regs[4] |= 0x04u;
-            return sp_dma(m, false, value);
+        case 2: return sp_dma(m, true, value);
+        case 3: return sp_dma(m, false, value);
         case 4:
             if ((value & (1u << 0)) && (m->sp_regs[4] & 0x01u)) m->sp_task_pending = true;
             if (value & (1u << 0)) m->sp_regs[4] &= ~0x01u;
@@ -1034,6 +1049,8 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
             step = (uint32_t)machine->pi_dma.cycles_remaining;
         if (machine->si_dma.active && machine->si_dma.cycles_remaining < step)
             step = (uint32_t)machine->si_dma.cycles_remaining;
+        if (machine->sp_dma_count && machine->sp_dma_queue[machine->sp_dma_head].cycles_remaining < step)
+            step = (uint32_t)machine->sp_dma_queue[machine->sp_dma_head].cycles_remaining;
 
         machine->cycles += step;
         machine->vi_cycle_accumulator += step;
@@ -1052,10 +1069,9 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
                 bool dram_to_pif = machine->si_dma.dram_to_pif;
                 machine->si_dma.cycles_remaining = 0;
                 si_complete_dma(machine, dram_to_pif);
-            } else {
-                machine->si_dma.cycles_remaining -= step;
-            }
+            } else machine->si_dma.cycles_remaining -= step;
         }
+        if (machine->sp_dma_count) sp_dma_advance(machine, step);
 
         if (machine->ai_dma_count) {
             N64AiDma *dma = &machine->ai_dma[machine->ai_dma_head];

@@ -303,6 +303,13 @@ static void test_sp_and_si_dma(void)
     assert(n64_bus_write32(&machine, 0x04040004u, 0x200u));
     assert(n64_bus_write32(&machine, 0x04040008u, 7u));
     uint32_t word = 0;
+    assert(machine.sp_dma_count == 1u);
+    assert(machine.sp_regs[4] & 0x04u);
+    assert(n64_bus_read32(&machine, 0x04000000u, &word) && word == 0u);
+    n64_machine_advance_cycles(&machine, 1u);
+    assert(machine.sp_dma_count == 1u);
+    n64_machine_advance_cycles(&machine, 1u);
+    assert(machine.sp_dma_count == 0u);
     assert(n64_bus_read32(&machine, 0x04000000u, &word) && word == 0x11223344u);
     assert(n64_bus_read32(&machine, 0x04000004u, &word) && word == 0x55667788u);
 

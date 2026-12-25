@@ -936,6 +936,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
             cop1x_fn == 0x38u || cop1x_fn == 0x39u) {
             bool is_double = (cop1x_fn & 1u) != 0;
             unsigned operation = cop1x_fn & 0x38u;
+            fpu_begin_instruction(c);
             long double lhs = is_double ? (long double)fpr_read_double(c, fr) : (long double)fpr_read_float(c, fr);
             long double rhs = is_double ? (long double)fpr_read_double(c, ft) : (long double)fpr_read_float(c, ft);
             long double addend = is_double ? (long double)fpr_read_double(c, fs) : (long double)fpr_read_float(c, fs);
@@ -944,7 +945,13 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
             if (operation == 0x30u || operation == 0x38u)
                 fused = -fused;
             unsigned exceptions = 0;
-            if (isnan(fused) && !isnan(lhs) && !isnan(rhs) && !isnan(addend))
+            bool signaling_nan = fpr_is_signaling_nan(c, fr, is_double) ||
+                                 fpr_is_signaling_nan(c, ft, is_double) ||
+                                 fpr_is_signaling_nan(c, fs, is_double);
+            bool invalid_product =
+                (isinf(lhs) && rhs == 0.0L) || (isinf(rhs) && lhs == 0.0L);
+            if (signaling_nan || invalid_product ||
+                (isnan(fused) && !isnan(lhs) && !isnan(rhs) && !isnan(addend)))
                 exceptions |= FPU_EX_INVALID;
             if (isfinite(lhs) && isfinite(rhs) && isfinite(addend)) {
                 if (is_double) {

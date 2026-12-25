@@ -1194,7 +1194,9 @@ static void test_vr4300_cache_instruction_translates_address(void)
     uint32_t pref = (0x33u << 26) | (8u << 21);
     assert(n64_bus_write32(&machine, 0x100u, cache));
     assert(n64_bus_write32(&machine, 0x104u, pref));
+    uint64_t cycles_before_fault = machine.cycles;
     assert(!n64_cpu_step(&cpu, &machine));
+    assert(machine.cycles == cycles_before_fault + 1u);
     assert(((cpu.cp0[13] >> 2) & 31u) == 2u); /* TLB load exception. */
     assert(cpu.cp0[8] == 0x00400000u);
 

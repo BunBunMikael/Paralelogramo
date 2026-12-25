@@ -722,6 +722,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     unsigned fetch_fault=4;
     if (!read_mem(c,m,c->pc,4,&raw,&fetch_fault)) {
         exception(c,fetch_fault,c->pc,c->delay_slot,c->branch_pc);
+        cpu_advance_clock(c, m);
         return false;
     }
 
@@ -1248,6 +1249,9 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     if (take_exception) {
         c->pc=old_pc;
         exception(c,exc,bad,in_delay_slot,delay_branch_pc);
+        /* A synchronous fault still consumes the issuing CPU cycle and
+         * advances the RCP/RSP scheduler before the handler begins. */
+        cpu_advance_clock(c, m);
         return false;
     }
     if (write_rt && rt) c->gpr[rt]=result;

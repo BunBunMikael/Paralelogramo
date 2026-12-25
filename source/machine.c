@@ -85,7 +85,7 @@ void n64_machine_rdp_flush(N64Machine *m)
     static const uint8_t command_length[64] = {
         1,1,1,1,1,1,1,1,4,6,12,14,12,14,20,22,
         1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
-        1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,
+        1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,
         1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
     };
     if (!m || !m->rdp_command_buffer || (m->dpc_regs[3] & 0x06u))
@@ -150,12 +150,12 @@ void n64_machine_rdp_flush(N64Machine *m)
                         m->rdp_backend, command_words * 2u,
                         m->rdp_command_buffer + consumed * 2u);
             }
-            /* RDP opcode 0x2a is SYNC_FULL. SYNC_TILE is 0x29 and
+            /* RDP opcode 0x29 is SYNC_FULL. SYNC_TILE is 0x28 and
              * must not signal the DP interrupt: software commonly emits it
              * between texture and raster operations. The full-sync command
              * is ordered after all preceding work by the command processor;
              * wait for its completion before latching MI_INTR_DP. */
-            if (opcode == 0x2au) {
+            if (opcode == 0x29u) {
                 if (m->rdp_backend)
                     n64_rdp_vulkan_sync_full(m->rdp_backend);
                 n64_machine_raise_interrupt(m, N64_MI_INTR_DP);

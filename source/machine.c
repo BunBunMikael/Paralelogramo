@@ -995,8 +995,8 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
     machine->sp_regs[4] = 0x01u; /* SP starts halted until the CPU submits a task. */
     machine->vi_regs[6] = pal_timing ? 625u : 525u; /* Terminal half-line count. */
     for (unsigned line = 0; line < N64_VI_SCANLINE_COUNT; line++) {
-        machine->vi_scanline_hstart[line] = machine->vi_regs[1];
-        machine->vi_scanline_xscale[line] = machine->vi_regs[2];
+        machine->vi_scanline_hstart[line] = machine->vi_regs[9];
+        machine->vi_scanline_xscale[line] = machine->vi_regs[12];
     }
     machine->pi_regs[5] = 0x0fu;
     machine->pi_regs[6] = 0x0fu;
@@ -1118,8 +1118,8 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
             }
             machine->vi_regs[4] = current_half_line;
             if (current_half_line < N64_VI_SCANLINE_COUNT) {
-                uint32_t hstart = machine->vi_regs[1];
-                uint32_t xscale = machine->vi_regs[2];
+                uint32_t hstart = machine->vi_regs[9];
+                uint32_t xscale = machine->vi_regs[12];
                 for (unsigned line = current_half_line; line < N64_VI_SCANLINE_COUNT; line++) {
                     machine->vi_scanline_hstart[line] = hstart;
                     machine->vi_scanline_xscale[line] = xscale;

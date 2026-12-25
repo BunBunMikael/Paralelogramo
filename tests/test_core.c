@@ -1362,14 +1362,14 @@ static void test_vi_scanline_register_history(void)
     const uint32_t next_hstart = 0x00200300u;
     const uint32_t next_xscale = 0x00000600u;
     assert(n64_bus_write32(&machine, 0x04400024u, initial_hstart));
-    assert(n64_bus_write32(&machine, 0x04400010u, initial_xscale));
+    assert(n64_bus_write32(&machine, 0x04400030u, initial_xscale));
     n64_machine_advance_cycles(&machine, machine.vi_cycles_per_line);
     assert(machine.vi_scanline_hstart[2] == initial_hstart);
     assert(machine.vi_scanline_xscale[2] == initial_xscale);
 
     /* Raster writes become active in the history at the next line boundary. */
     assert(n64_bus_write32(&machine, 0x04400024u, next_hstart));
-    assert(n64_bus_write32(&machine, 0x04400010u, next_xscale));
+    assert(n64_bus_write32(&machine, 0x04400030u, next_xscale));
     n64_machine_advance_cycles(&machine, machine.vi_cycles_per_line);
     assert(machine.vi_scanline_hstart[4] == next_hstart);
     assert(machine.vi_scanline_xscale[4] == next_xscale);

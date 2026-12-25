@@ -1209,7 +1209,7 @@ static void test_sp_task_control_registers(void)
 
 static void test_sp_dma_invalidates_ll_reservation(void)
 {
-    uint8_t rom_bytes[0x1001] = {0x80, 0x37, 0x12, 0x40};
+    uint8_t rom_bytes[0x1004] = {0x80, 0x37, 0x12, 0x40};
     char rom_path[64];
     write_temp_rom(rom_bytes, sizeof(rom_bytes), rom_path);
     RomImage rom = {0};

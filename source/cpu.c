@@ -433,6 +433,11 @@ static void write_cp0_register(N64Cpu *c, unsigned rd, uint64_t value, bool wide
     case CP0_STATUS:
         c->cp0[rd] = (uint32_t)value;
         break;
+    case CP0_CONFIG:
+        /* On the VR4300, Config.K0 selects the KSEG0 cache algorithm.
+         * The implementation and cache geometry fields are read-only. */
+        c->cp0[rd] = (c->cp0[rd] & ~7ull) | ((uint32_t)value & 7u);
+        break;
     case CP0_CAUSE:
         c->cp0[rd] = (c->cp0[rd] & ~0x300ull) | (value & 0x300ull);
         break;

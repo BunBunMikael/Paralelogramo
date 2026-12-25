@@ -34,12 +34,12 @@ using VectorOp = void (*)(RSP::CPUState *, unsigned, unsigned, unsigned, unsigne
 static const VectorOp vector_ops[64] = {
     RSP_VMULF, RSP_VMULU, RSP_VRNDP, RSP_VMULQ, RSP_VMUDL, RSP_VMUDM, RSP_VMUDN, RSP_VMUDH,
     RSP_VMACF, RSP_VMACU, RSP_VRNDN, RSP_VMACQ, RSP_VMADL, RSP_VMADM, RSP_VMADN, RSP_VMADH,
-    RSP_VADD, RSP_VSUB, nullptr, RSP_VABS, RSP_VADDC, RSP_VSUBC, nullptr, nullptr,
-    nullptr, nullptr, nullptr, nullptr, nullptr, RSP_VSAR, nullptr, nullptr,
+    RSP_VADD, RSP_VSUB, RSP_RESERVED, RSP_VABS, RSP_VADDC, RSP_VSUBC, RSP_RESERVED, RSP_RESERVED,
+    RSP_RESERVED, RSP_RESERVED, RSP_RESERVED, RSP_RESERVED, RSP_RESERVED, RSP_VSAR, RSP_RESERVED, RSP_RESERVED,
     RSP_VLT, RSP_VEQ, RSP_VNE, RSP_VGE, RSP_VCL, RSP_VCH, RSP_VCR, RSP_VMRG,
-    RSP_VAND, RSP_VNAND, RSP_VOR, RSP_VNOR, RSP_VXOR, RSP_VNXOR, nullptr, nullptr,
+    RSP_VAND, RSP_VNAND, RSP_VOR, RSP_VNOR, RSP_VXOR, RSP_VNXOR, RSP_RESERVED, RSP_RESERVED,
     RSP_VRCP, RSP_VRCPL, RSP_VRCPH, RSP_VMOV, RSP_VRSQ, RSP_VRSQL, RSP_VRSQH, RSP_VNOP,
-    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr
+    RSP_RESERVED, RSP_RESERVED, RSP_RESERVED, RSP_RESERVED, RSP_RESERVED, RSP_RESERVED, RSP_RESERVED, RSP_RESERVED
 };
 
 static bool execute_vector_memory(uint32_t instruction, bool store)
@@ -98,8 +98,7 @@ static bool execute_one(N64Machine *machine)
         unsigned vs = (instruction >> 11) & 31u;
         unsigned vd = (instruction >> 6) & 31u;
         VectorOp vector = vector_ops[fn];
-        if (vector)
-            vector(&rsp_state, vd, vs, vt, e);
+        vector(&rsp_state, vd, vs, vt, e);
     } else {
         switch (op) {
         case 0x00:

@@ -1448,6 +1448,7 @@ int main(void)
     test_ri_registers();
     test_sp_task_control_registers();
     test_sp_dma_invalidates_ll_reservation();
+    test_sp_dma_wraps_local_memory_bank();
     test_rdp_sync_full_command();
     test_vi_line_counter_and_interrupt();
     test_ai_dma_duration_and_completion();

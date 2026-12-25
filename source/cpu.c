@@ -785,6 +785,72 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     case 0x0d: result=a|UIMM(ins); write_rt=true; break;
     case 0x0e: result=a^UIMM(ins); write_rt=true; break;
     case 0x0f: result=sx32((uint32_t)UIMM(ins)<<16); write_rt=true; break;
+    case 0x13: { /* COP1X indexed floating-point memory operations. */
+        uint64_t indexed_address = a + b;
+        unsigned cop1x_fn = fn;
+        unsigned fpr_index = rd;
+        unsigned access_size = (cop1x_fn == 0x00u || cop1x_fn == 0x08u) ? 4u : 8u;
+        bool load = cop1x_fn == 0x00u || cop1x_fn == 0x01u || cop1x_fn == 0x05u;
+        bool unaligned = cop1x_fn == 0x05u || cop1x_fn == 0x0du;
+        bool supported = load
+            ? (cop1x_fn == 0x00u || cop1x_fn == 0x01u || cop1x_fn == 0x05u)
+            : (cop1x_fn == 0x08u || cop1x_fn == 0x09u || cop1x_fn == 0x0du);
+        if (!supported) {
+            take_exception = true;
+            break;
+        }
+        if (!unaligned && (indexed_address & (access_size - 1u))) {
+            take_exception = true;
+            exc = load ? 4u : 5u;
+            bad = indexed_address;
+            break;
+        }
+        if (load) {
+            uint64_t loaded = 0;
+            if (unaligned) {
+                for (unsigned byte = 0; byte < 8u; byte++) {
+                    uint64_t part = 0;
+                    unsigned fault = 4u;
+                    if (!read_mem(c, m, indexed_address + byte, 1u, &part, &fault)) {
+                        take_exception = true;
+                        exc = fault;
+                        bad = indexed_address;
+                        break;
+                    }
+                    loaded = (loaded << 8) | (uint8_t)part;
+                }
+            } else if (!read_mem(c, m, indexed_address, access_size, &loaded, &exc)) {
+                take_exception = true;
+                bad = indexed_address;
+            }
+            if (!take_exception) {
+                if (access_size == 4u)
+                    fpr_write32(c, fpr_index, (uint32_t)loaded);
+                else
+                    fpr_write64(c, fpr_index, loaded);
+            }
+        } else {
+            uint64_t stored = access_size == 4u
+                ? fpr_read32(c, fpr_index) : fpr_read64(c, fpr_index);
+            if (unaligned) {
+                for (unsigned byte = 0; byte < 8u; byte++) {
+                    unsigned shift = 56u - byte * 8u;
+                    unsigned fault = 5u;
+                    if (!write_mem(c, m, indexed_address + byte, 1u,
+                                   (stored >> shift) & 0xffu, &fault)) {
+                        take_exception = true;
+                        exc = fault;
+                        bad = indexed_address;
+                        break;
+                    }
+                }
+            } else if (!write_mem(c, m, indexed_address, access_size, stored, &exc)) {
+                take_exception = true;
+                bad = indexed_address;
+            }
+        }
+        break;
+    }
     case 0x11:
         if (!(c->cp0[CP0_STATUS] & (1ull << 29))) {
             take_exception=true; exc=11;

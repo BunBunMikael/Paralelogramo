@@ -460,6 +460,7 @@ static void exception(N64Cpu *c, unsigned code, uint64_t bad, bool in_delay_slot
         c->cp0[CP0_ENTRYHI] = (c->cp0[CP0_ENTRYHI] & 0xffu) | (bad & 0xffffe000ull);
     }
     c->llbit = false;
+    c->waiting = false;
     c->cp0[CP0_CAUSE] = (c->cp0[CP0_CAUSE] & ~0x8000007cull) | ((uint64_t)code << 2);
     if (in_delay_slot) c->cp0[CP0_CAUSE] |= 0x80000000ull;
     if (!(c->cp0[CP0_STATUS] & 2u)) {
@@ -649,9 +650,42 @@ bool n64_cpu_boot_hle(N64Cpu *cpu,N64Machine *machine)
     return true;
 }
 
+static void cpu_advance_clock(N64Cpu *c, N64Machine *m)
+{
+    n64_machine_advance_cycles(m, 1u);
+    c->count_cycle_remainder ^= 1u;
+    if (!c->count_cycle_remainder) {
+        c->cp0[CP0_COUNT] = (uint32_t)c->cp0[CP0_COUNT] + 1u;
+        if ((uint32_t)c->cp0[CP0_COUNT] == (uint32_t)c->cp0[CP0_COMPARE])
+            c->cp0[CP0_CAUSE] |= 1ull << 15;
+    }
+    if (n64_machine_cpu_interrupt_pending(m))
+        c->cp0[CP0_CAUSE] |= 1ull << 10;
+    else
+        c->cp0[CP0_CAUSE] &= ~(1ull << 10);
+
+    uint64_t wired = c->cp0[CP0_WIRED] & 31u;
+    uint64_t random = c->cp0[CP0_RANDOM] & 31u;
+    c->cp0[CP0_RANDOM] = (random <= wired) ? 31u : random - 1u;
+}
+
 bool n64_cpu_step(N64Cpu *c, N64Machine *m)
 {
     if (!c || !m || c->halted) return false;
+
+    /* WAIT suspends instruction retirement while the machine and RSP clocks
+     * continue. An enabled interrupt wakes the CPU and is taken before the
+     * instruction following WAIT is fetched. */
+    if (c->waiting) {
+        cpu_advance_clock(c, m);
+        uint64_t pending = c->cp0[CP0_STATUS] & c->cp0[CP0_CAUSE] & 0xff00u;
+        if ((c->cp0[CP0_STATUS] & 1u) && !(c->cp0[CP0_STATUS] & 6u) && pending) {
+            c->waiting = false;
+            exception(c, 0u, 0u, false, 0u);
+            return false;
+        }
+        return true;
+    }
 
     uint64_t raw;
     unsigned fetch_fault=4;
@@ -981,7 +1015,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
                 }
             }
         } else if (rs == 16u && fn == 0x20u) {
-            /* WAIT is treated as a scheduling hint; the next CPU step continues. */
+            c->waiting = true;
         } else {
             take_exception = true;
         }
@@ -1131,26 +1165,13 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     if (write_rd && rd) c->gpr[rd]=result;
     c->gpr[0]=0;
     c->instructions++;
-    n64_machine_advance_cycles(m,1);
-    c->count_cycle_remainder ^= 1u;
-    if (!c->count_cycle_remainder)
-        c->cp0[CP0_COUNT] = (uint32_t)c->cp0[CP0_COUNT] + 1u;
-    if (!c->count_cycle_remainder &&
-        (uint32_t)c->cp0[CP0_COUNT] == (uint32_t)c->cp0[CP0_COMPARE])
-        c->cp0[CP0_CAUSE] |= 1ull<<15;
-    if (n64_machine_cpu_interrupt_pending(m))
-        c->cp0[CP0_CAUSE] |= 1ull<<10;
-    else
-        c->cp0[CP0_CAUSE] &= ~(1ull<<10);
+    cpu_advance_clock(c, m);
     uint64_t pending=(c->cp0[CP0_STATUS]&c->cp0[CP0_CAUSE]&0xff00u);
     if ((c->cp0[CP0_STATUS]&1u) && !(c->cp0[CP0_STATUS]&6u) && pending && (!c->delay_slot || in_delay_slot)) {
         c->pc=old_pc;
         exception(c,0,0,in_delay_slot,delay_branch_pc);
         return false;
     }
-    uint64_t wired=c->cp0[CP0_WIRED]&31u;
-    uint64_t random=c->cp0[CP0_RANDOM]&31u;
-    c->cp0[CP0_RANDOM]=(random<=wired)?31u:random-1u;
     return true;
 }
 

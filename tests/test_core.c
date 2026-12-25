@@ -418,6 +418,52 @@ static void test_vi_pal_and_interlaced_timing(void)
     unlink(path);
 }
 
+static void test_vr4300_wait_and_interrupt_wakeup(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    const uint32_t wait = (0x10u << 26) | (16u << 21) | 0x20u;
+    const uint32_t after_wait = enc_i(0x09, 0, 8, 1);
+    assert(n64_bus_write32(&machine, 0x100u, wait));
+    assert(n64_bus_write32(&machine, 0x104u, after_wait));
+
+    N64Cpu cpu;
+    n64_cpu_reset(&cpu);
+    cpu.pc = 0xffffffff80000100ull;
+    cpu.next_pc = cpu.pc + 4u;
+    cpu.cp0[12] |= 1u | (1u << 10); /* IE and the VI interrupt mask. */
+
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(cpu.waiting);
+    assert(cpu.pc == 0xffffffff80000104ull);
+    assert(cpu.instructions == 1u);
+
+    uint64_t cycles_before_wait = machine.cycles;
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(cpu.waiting);
+    assert(machine.cycles == cycles_before_wait + 1u);
+    assert(cpu.instructions == 1u);
+    assert(cpu.gpr[8] == 0u);
+
+    machine.mi_mask |= N64_MI_INTR_VI;
+    machine.mi_intr |= N64_MI_INTR_VI;
+    assert(!n64_cpu_step(&cpu, &machine));
+    assert(!cpu.waiting);
+    assert(cpu.pc == 0xffffffff80000180ull);
+    assert(cpu.cp0[12] & 2u); /* EXL set by interrupt exception entry. */
+    assert(cpu.instructions == 1u);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_vr4300_integer_execution(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -1705,6 +1751,7 @@ int main(void)
     test_vi_and_ai_timing();
     test_vi_pal_and_interlaced_timing();
     test_vr4300_integer_execution();
+    test_vr4300_wait_and_interrupt_wakeup();
     test_vr4300_64bit_branch_comparisons();
     test_vr4300_count_compare_divider();
     test_vr4300_unaligned_64bit_memory_ops();

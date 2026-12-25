@@ -21,6 +21,7 @@ typedef struct {
     bool delay_slot;
     uint64_t branch_pc;
     bool halted;
+    bool waiting;
     uint64_t instructions;
     uint8_t count_cycle_remainder;
 } N64Cpu;

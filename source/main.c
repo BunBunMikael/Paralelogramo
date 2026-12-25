@@ -122,6 +122,14 @@ static void update_rumble_output(PadState pads[4], N64Machine *machine)
 }
 
 
+static void stop_all_rumble(void)
+{
+    for (unsigned i = 0; i < 4u; i++) {
+        rumble_send_off(&rumble_output[i]);
+        rumble_output[i].initialized = false;
+    }
+}
+
 static void draw_vulkan_status(void)
 {
     printf("NVK preflight: ");
@@ -368,6 +376,7 @@ int main(int argc, char *argv[])
 
         if (rom_loaded) {
             if (down & HidNpadButton_B) {
+                stop_all_rumble();
                 n64_rsp_reset();
                 n64_rdp_vulkan_destroy(machine.rdp_backend);
                 machine.rdp_backend = NULL;
@@ -443,6 +452,7 @@ int main(int argc, char *argv[])
         }
     }
 
+    stop_all_rumble();
     n64_rsp_reset();
     n64_rdp_vulkan_destroy(machine.rdp_backend);
     machine.rdp_backend = NULL;

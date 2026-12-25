@@ -1229,8 +1229,19 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         }
         c->llbit=false; write_rt=true; break;
     }
-    case 0x2f: /* CACHE */ break;
-    case 0x33: /* PREF */ break;
+    case 0x2f: { /* CACHE: perform address translation even without a modeled cache. */
+        uint32_t physical = 0;
+        int translation = translate_address(c, address, false, &physical);
+        (void)physical;
+        if (translation <= 0) {
+            take_exception = true;
+            exc = translation == 0 || translation == -1 ? 2u : 4u;
+            bad = address;
+        }
+        break;
+    }
+    case 0x33: /* PREF is a non-faulting hint on this cache-less implementation. */
+        break;
     default: take_exception=true; break;
     }
 

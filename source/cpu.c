@@ -28,6 +28,17 @@ enum {
 static uint64_t sx32(uint32_t v) { return (uint64_t)(int64_t)(int32_t)v; }
 static uint64_t sx16(uint16_t v) { return (uint64_t)(int64_t)(int16_t)v; }
 static uint64_t sx8(uint8_t v) { return (uint64_t)(int64_t)(int8_t)v; }
+static uint32_t normalize_tlb_page_mask(uint32_t value)
+{
+    /* PageMask encodes a pair of equal-sized pages. Only contiguous low
+     * mask bits are implemented by the VR4300; reserved/discontiguous bits
+     * read back as zero rather than creating malformed translation windows. */
+    uint32_t bits = (value >> 13) & 0x0fffu;
+    unsigned count = 0;
+    while (count < 12u && (bits & (1u << count)))
+        count++;
+    return count ? (((1u << count) - 1u) << 13) : 0u;
+}
 static uint64_t branch_target(uint64_t pc, int64_t displacement) { return pc + (uint64_t)(displacement * 4); }
 
 /* The R4300 exposes two FPR layouts selected by Status.FR. In FR=0,
@@ -459,7 +470,7 @@ static void write_cp0_register(N64Cpu *c, unsigned rd, uint64_t value, bool wide
         c->cp0[rd] = (c->cp0[rd] & 0x007ffff0ull) | ((uint32_t)value & 0xff800000u);
         break;
     case CP0_PAGEMASK:
-        c->cp0[rd] = (uint32_t)value & 0x01ffe000u;
+        c->cp0[rd] = normalize_tlb_page_mask((uint32_t)value);
         break;
     case CP0_WIRED:
         c->cp0[rd] = value & 31u;
@@ -529,7 +540,7 @@ static void exception(N64Cpu *c, unsigned code, uint64_t bad, bool in_delay_slot
         bool matched = false;
         for (unsigned i = 0; i < 32u; i++) {
             const N64TlbEntry *entry = &c->tlb[i];
-            uint32_t mask = (entry->page_mask & 0x01ffe000u) | 0x1fffu;
+            uint32_t mask = normalize_tlb_page_mask(entry->page_mask) | 0x1fffu;
             if ((vaddr & ~mask) != (entry->entry_hi & ~mask))
                 continue;
             bool global = (entry->entry_lo0 & 1u) && (entry->entry_lo1 & 1u);
@@ -1147,14 +1158,14 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
             c->branch_pc = 0;
         } else if (rs == 16u && fn == 0x01u) {
             unsigned i = (unsigned)c->cp0[CP0_INDEX] & 31u;
-            c->cp0[CP0_PAGEMASK] = c->tlb[i].page_mask & 0x01ffe000u;
+            c->cp0[CP0_PAGEMASK] = normalize_tlb_page_mask(c->tlb[i].page_mask);
             c->cp0[CP0_ENTRYHI] = c->tlb[i].entry_hi & 0xffffe0ffu;
             c->cp0[CP0_ENTRYLO0] = c->tlb[i].entry_lo0 & 0x03ffffffu;
             c->cp0[CP0_ENTRYLO1] = c->tlb[i].entry_lo1 & 0x03ffffffu;
         } else if (rs == 16u && (fn == 0x02u || fn == 0x06u)) {
             unsigned i = fn == 0x02u ? (unsigned)c->cp0[CP0_INDEX] & 31u
                                      : (unsigned)c->cp0[CP0_RANDOM] & 31u;
-            c->tlb[i].page_mask = (uint32_t)c->cp0[CP0_PAGEMASK] & 0x01ffe000u;
+            c->tlb[i].page_mask = normalize_tlb_page_mask((uint32_t)c->cp0[CP0_PAGEMASK]);
             c->tlb[i].entry_hi = (uint32_t)c->cp0[CP0_ENTRYHI] & 0xffffe0ffu;
             c->tlb[i].entry_lo0 = (uint32_t)c->cp0[CP0_ENTRYLO0] & 0x03ffffffu;
             c->tlb[i].entry_lo1 = (uint32_t)c->cp0[CP0_ENTRYLO1] & 0x03ffffffu;

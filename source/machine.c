@@ -667,6 +667,8 @@ static bool pi_begin_dma(N64Machine *m, bool cart_to_rdram, uint32_t length_reg)
     dma->cart_to_rdram = cart_to_rdram;
     dma->cycles_remaining = pi_dma_duration(
         m, dma->dram_address, dma->cart_address, dma->length);
+    dma->total_cycles = dma->cycles_remaining;
+    dma->bytes_transferred = 0;
     dma->active = true;
     m->pi_regs[4] &= ~(0x0cu);
     m->pi_regs[4] |= 0x01u; /* DMA_BUSY */
@@ -680,8 +682,7 @@ static void pi_complete_dma(N64Machine *m)
         return;
 
     bool ok = dma->cart_to_rdram &&
-              rdram_copy_from_cart(m, dma->dram_address,
-                                   dma->cart_address, dma->length);
+              dma->bytes_transferred == dma->length;
     if (!ok) {
         m->pi_regs[4] |= 0x04u; /* PI_ERROR */
     } else {
@@ -693,6 +694,29 @@ static void pi_complete_dma(N64Machine *m)
     dma->active = false;
     dma->cycles_remaining = 0;
     m->pi_regs[4] &= ~0x03u; /* DMA_BUSY and IO_BUSY */
+}
+
+static void pi_dma_advance(N64Machine *m, uint32_t cycles)
+{
+    N64PiDma *dma = &m->pi_dma;
+    if (!dma->active || !dma->cart_to_rdram || !cycles)
+        return;
+
+    uint64_t elapsed = dma->total_cycles - dma->cycles_remaining;
+    uint64_t target = (elapsed * dma->length) / dma->total_cycles;
+    if (dma->cycles_remaining <= cycles)
+        target = dma->length;
+
+    if (target > dma->bytes_transferred) {
+        uint32_t amount = (uint32_t)(target - dma->bytes_transferred);
+        uint32_t dram = dma->dram_address + dma->bytes_transferred;
+        uint32_t cart = dma->cart_address + dma->bytes_transferred;
+        if (!rdram_copy_from_cart(m, dram, cart, amount)) {
+            dma->cart_to_rdram = false;
+            return;
+        }
+        dma->bytes_transferred += amount;
+    }
 }
 
 static bool ri_active(const N64Machine *m)
@@ -1269,6 +1293,7 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
         cycles -= step;
 
         if (machine->pi_dma.active) {
+            pi_dma_advance(machine, step);
             if (machine->pi_dma.cycles_remaining <= step) {
                 machine->pi_dma.cycles_remaining = 0;
                 pi_complete_dma(machine);

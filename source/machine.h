@@ -68,6 +68,8 @@ typedef struct {
     uint32_t cart_address;
     uint32_t length;
     uint64_t cycles_remaining;
+    uint64_t total_cycles;
+    uint32_t bytes_transferred;
     bool active;
     bool cart_to_rdram;
 } N64PiDma;

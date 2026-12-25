@@ -174,7 +174,7 @@ static double fpu_round_double(const N64Cpu *c, long double value)
 static void fpu_begin_instruction(N64Cpu *c)
 {
     c->fpu_exception_pending = false;
-    c->fcr31 &= ~(0x1fu << 12);
+    c->fcr31 &= ~(0x3fu << 12);
 }
 
 static bool fpu_raise(N64Cpu *c, unsigned exceptions)

@@ -88,7 +88,7 @@ void n64_machine_rdp_flush(N64Machine *m)
         1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,
         1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
     };
-    if (!m || !m->rdp_command_buffer || (m->dpc_regs[3] & 0x02u))
+    if (!m || !m->rdp_command_buffer || (m->dpc_regs[3] & 0x06u))
         return;
 
     uint32_t current = m->dpc_regs[2] & ~7u;
@@ -911,12 +911,15 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
             if (value & 0x01u) m->dpc_regs[3] &= ~0x01u;
             if (value & 0x02u) m->dpc_regs[3] |= 0x01u;
             if (value & 0x04u) {
-                m->dpc_regs[3] &= ~0x02u;
+                m->dpc_regs[3] &= ~0x02u; /* Clear FREEZE. */
                 n64_machine_rdp_flush(m);
             }
-            if (value & 0x08u) m->dpc_regs[3] |= 0x02u;
-            if (value & 0x10u) m->dpc_regs[3] &= ~0x04u;
-            if (value & 0x20u) m->dpc_regs[3] |= 0x04u;
+            if (value & 0x08u) m->dpc_regs[3] |= 0x02u; /* Set FREEZE. */
+            if (value & 0x10u) {
+                m->dpc_regs[3] &= ~0x04u; /* Clear FLUSH and resume queued commands. */
+                n64_machine_rdp_flush(m);
+            }
+            if (value & 0x20u) m->dpc_regs[3] |= 0x04u; /* Set FLUSH. */
             if (value & 0x40u) m->dpc_regs[7] = 0;
             if (value & 0x80u) m->dpc_regs[6] = 0;
             if (value & 0x100u) m->dpc_regs[5] = 0;

@@ -604,7 +604,7 @@ static int translate_address(N64Cpu *c,uint64_t address,bool write,uint32_t *phy
     uint8_t asid=(uint8_t)c->cp0[CP0_ENTRYHI];
     for(unsigned i=0;i<32;i++) {
         const N64TlbEntry *e=&c->tlb[i];
-        uint32_t mask=(e->page_mask&0x01ffe000u)|0x1fffu;
+        uint32_t mask=normalize_tlb_page_mask(e->page_mask)|0x1fffu;
         if((v&~mask)!=(e->entry_hi&~mask)) continue;
         if(!((e->entry_lo0&1u)&&(e->entry_lo1&1u)) && (uint8_t)e->entry_hi!=asid) continue;
         uint32_t page_size=(mask+1u)>>1;
@@ -1173,7 +1173,7 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
             c->cp0[CP0_INDEX] = 0x80000000u;
             for (unsigned i = 0; i < 32u; i++) {
                 N64TlbEntry *entry = &c->tlb[i];
-                uint32_t mask = (entry->page_mask & 0x01ffe000u) | 0x1fffu;
+                uint32_t mask = normalize_tlb_page_mask(entry->page_mask) | 0x1fffu;
                 if (((uint32_t)c->cp0[CP0_ENTRYHI] & ~mask) ==
                     (entry->entry_hi & ~mask) &&
                     (((entry->entry_lo0 & 1u) && (entry->entry_lo1 & 1u)) ||

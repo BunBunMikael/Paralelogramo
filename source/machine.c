@@ -945,6 +945,70 @@ static uint32_t crc32_ipl3(const uint8_t *data, size_t size)
     return crc^0xffffffffu;
 }
 
+
+static uint32_t rom_read_be32_or_zero(const RomImage *rom, size_t offset)
+{
+    if (!rom || !rom->data || offset > rom->size || 4u > rom->size - offset)
+        return 0u;
+    return ((uint32_t)rom->data[offset] << 24) |
+           ((uint32_t)rom->data[offset + 1u] << 16) |
+           ((uint32_t)rom->data[offset + 2u] << 8) |
+           (uint32_t)rom->data[offset + 3u];
+}
+
+static void calculate_cic_checksum(N64Machine *m, const RomImage *rom)
+{
+    uint32_t seed;
+    switch (m->cic_model) {
+    case N64_CIC_6101:
+    case N64_CIC_6102: seed = 0xf8ca4ddcu; break;
+    case N64_CIC_6103: seed = 0xa3886759u; break;
+    case N64_CIC_6105: seed = 0xdf26f436u; break;
+    case N64_CIC_6106: seed = 0x1fea617au; break;
+    default: return;
+    }
+
+    uint32_t t1 = seed, t2 = seed, t3 = seed;
+    uint32_t t4 = seed, t5 = seed, t6 = seed;
+    for (uint32_t offset = 0; offset < 0x100000u; offset += 4u) {
+        uint32_t data = rom_read_be32_or_zero(rom, 0x1000u + offset);
+        uint32_t rotated = data ? (data << (data & 31u)) |
+                                  (data >> ((32u - (data & 31u)) & 31u)) : 0u;
+        uint32_t previous = t6;
+        t6 += data;
+        if (t6 < previous)
+            t4++;
+        t3 ^= data;
+        t5 += rotated;
+        if (t2 > data)
+            t2 ^= rotated;
+        else
+            t2 ^= t6 ^ data;
+
+        uint32_t addend = t5;
+        if (m->cic_model == N64_CIC_6105)
+            addend = rom_read_be32_or_zero(rom, 0x750u + (offset & 0xffu));
+        t1 += addend ^ data;
+    }
+
+    if (m->cic_model == N64_CIC_6103) {
+        m->cic_checksum1 = (t6 ^ t4) + t3;
+        m->cic_checksum2 = (t5 ^ t2) + t1;
+    } else if (m->cic_model == N64_CIC_6106) {
+        m->cic_checksum1 = t6 * t4 + t3;
+        m->cic_checksum2 = t5 * t2 + t1;
+    } else {
+        m->cic_checksum1 = t6 ^ t4 ^ t3;
+        m->cic_checksum2 = t5 ^ t2 ^ t1;
+    }
+
+    uint32_t header1 = rom_read_be32_or_zero(rom, 0x10u);
+    uint32_t header2 = rom_read_be32_or_zero(rom, 0x14u);
+    m->cic_checksum_checked = true;
+    m->cic_checksum_valid = header1 == m->cic_checksum1 &&
+                            header2 == m->cic_checksum2;
+}
+
 static void detect_cic(N64Machine *m,const RomImage *rom)
 {
     m->cic_model=N64_CIC_UNKNOWN;
@@ -961,6 +1025,7 @@ static void detect_cic(N64Machine *m,const RomImage *rom)
     case 0xacc8580au: m->cic_model=N64_CIC_6106; m->cic_seed=0x85; break;
     default: m->cic_model=N64_CIC_UNKNOWN; m->cic_seed=0x3f; break;
     }
+    calculate_cic_checksum(m, rom);
 }
 
 bool n64_machine_init(N64Machine *machine, const RomImage *rom)

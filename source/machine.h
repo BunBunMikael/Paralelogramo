@@ -138,6 +138,10 @@ typedef struct {
     N64CicModel cic_model;
     uint8_t cic_seed;
     uint32_t cic_bootcode_crc;
+    uint32_t cic_checksum1;
+    uint32_t cic_checksum2;
+    bool cic_checksum_checked;
+    bool cic_checksum_valid;
     N64PifBootState pif_boot_state;
     bool pif_rom_lockout;
     bool pif_reset_enabled;

@@ -28,3 +28,12 @@ HLE-ready to running. CIC-6105 challenge processing emits the 28-nibble
 response, clears the two status bytes preceding the challenge window, and
 zeroes the unused final response byte. The known CIC-7102 IPL3 fingerprint is
 recognized as sharing the CIC-6102 seed and behavior.
+
+
+## Cartridge boot checksum
+
+For recognized CIC-6101/6102/6103/6105/6106 families, machine initialization
+calculates the IPL3-specific cartridge checksum over the 1 MiB game-code
+window. Short ROM images are zero-padded for this calculation. The calculated
+CRC1/CRC2 values and header-match status are retained in machine state; this
+diagnostic does not prevent HLE handoff when a checksum differs.

@@ -232,8 +232,6 @@ int main(int argc, char *argv[])
             if (machine.audio_backend)
                 n64_audio_poll(machine.audio_backend);
             if (cpu_started) {
-                if (machine.rdp_backend)
-                    n64_rdp_vulkan_begin_frame(machine.rdp_backend);
                 n64_cpu_run(&cpu, &machine, 1562500u);
                 if (machine.rdp_backend) {
                     unsigned width = 0, height = 0;

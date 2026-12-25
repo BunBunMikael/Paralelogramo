@@ -109,6 +109,7 @@ typedef struct {
     /* Shared device timeline; the CPU core advances this after each block. */
     uint64_t cycles;
     uint32_t vi_cycle_accumulator;
+    uint32_t vi_frame_count;
     uint32_t vi_cycles_per_line;
     uint32_t rsp_cycle_remainder;
     N64AiDma ai_dma[2];

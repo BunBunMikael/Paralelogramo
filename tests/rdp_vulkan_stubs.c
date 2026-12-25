@@ -3,12 +3,14 @@
 unsigned test_rdp_enqueue_calls;
 unsigned test_rdp_enqueued_words;
 unsigned test_rdp_last_enqueue_words;
+unsigned test_rdp_begin_frame_calls;
 
 void test_rdp_reset_counters(void)
 {
     test_rdp_enqueue_calls = 0;
     test_rdp_enqueued_words = 0;
     test_rdp_last_enqueue_words = 0;
+    test_rdp_begin_frame_calls = 0;
 }
 
 void *n64_rdp_vulkan_create(void *rdram, size_t size)
@@ -26,7 +28,7 @@ void n64_rdp_vulkan_set_vi_register(void *backend, unsigned index, uint32_t valu
 {
     (void)backend; (void)index; (void)value;
 }
-void n64_rdp_vulkan_begin_frame(void *backend) { (void)backend; }
+void n64_rdp_vulkan_begin_frame(void *backend) { (void)backend; test_rdp_begin_frame_calls++; }
 const uint8_t *n64_rdp_vulkan_scanout(void *backend, uint32_t current_line, unsigned *width, unsigned *height)
 {
     (void)backend; (void)current_line;

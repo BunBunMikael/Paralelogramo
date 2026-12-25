@@ -116,7 +116,38 @@ static void test_machine_bus_and_mi(void)
 extern unsigned test_rdp_enqueue_calls;
 extern unsigned test_rdp_enqueued_words;
 extern unsigned test_rdp_last_enqueue_words;
+extern unsigned test_rdp_begin_frame_calls;
 extern void test_rdp_reset_counters(void);
+
+
+static void test_vi_frame_context_rotation(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+    machine.rdp_backend = (void *)(uintptr_t)1u;
+    test_rdp_reset_counters();
+
+    /* Reach the terminal half-line and cross the VI field boundary. */
+    machine.vi_regs[4] = machine.vi_regs[6] & 0x3ffu;
+    machine.vi_cycle_accumulator = machine.vi_cycles_per_line - 1u;
+    n64_machine_advance_cycles(&machine, 1u);
+    assert(machine.vi_frame_count == 1u);
+    assert(test_rdp_begin_frame_calls == 1u);
+
+    /* Advancing within the next field must not rotate another context. */
+    n64_machine_advance_cycles(&machine, machine.vi_cycles_per_line);
+    assert(machine.vi_frame_count == 1u);
+    assert(test_rdp_begin_frame_calls == 1u);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
 
 static void test_rdp_command_lengths_and_large_display_lists(void)
 {
@@ -1478,6 +1509,7 @@ int main(void)
     test_rom_byte_orders();
     test_machine_bus_and_mi();
     test_rdp_command_lengths_and_large_display_lists();
+    test_vi_frame_context_rotation();
     test_pi_cartridge_dma();
     test_sp_and_si_dma();
     test_vi_and_ai_timing();

@@ -980,6 +980,11 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
                 else
                     field = 0;
                 current_half_line = field;
+                machine->vi_frame_count++;
+                /* Frame-context rotation belongs to the VI timing domain,
+                 * not the frontend's CPU execution batch size. */
+                if (machine->rdp_backend)
+                    n64_rdp_vulkan_begin_frame(machine->rdp_backend);
             }
             machine->vi_regs[4] = current_half_line;
             if (current_half_line == (machine->vi_regs[3] & 0x3ffu))

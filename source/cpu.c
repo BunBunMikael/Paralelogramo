@@ -60,6 +60,20 @@ static void fpr_write64(N64Cpu *c, unsigned index, uint64_t value)
     c->fpr[fpu_fr(c) ? index : (index & ~1u)] = value;
 }
 
+static bool fpr_is_signaling_nan(const N64Cpu *c, unsigned index, bool is_double)
+{
+    if (is_double) {
+        uint64_t bits = fpr_read64(c, index);
+        return (bits & 0x7ff0000000000000ull) == 0x7ff0000000000000ull &&
+               (bits & 0x000fffffffffffffull) != 0 &&
+               (bits & 0x0008000000000000ull) == 0;
+    }
+    uint32_t bits = fpr_read32(c, index);
+    return (bits & 0x7f800000u) == 0x7f800000u &&
+           (bits & 0x007fffffu) != 0 &&
+           (bits & 0x00400000u) == 0;
+}
+
 static float fpr_read_float(const N64Cpu *c, unsigned index)
 {
     uint32_t bits = fpr_read32(c, index);
@@ -285,7 +299,10 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
         bool unordered = isnan(source) || isnan(rhs);
         bool equal = !unordered && source == rhs;
         bool less = !unordered && source < rhs;
-        unsigned exceptions = (unordered && (fn & 8u)) ? FPU_EX_INVALID : 0u;
+        bool signaling_nan = fpr_is_signaling_nan(c, fs, source_double) ||
+                             fpr_is_signaling_nan(c, ft, source_double);
+        unsigned exceptions = (unordered && ((fn & 8u) || signaling_nan))
+            ? FPU_EX_INVALID : 0u;
         if (fpu_raise(c, exceptions))
             return true;
         unsigned condition = (ins >> 8) & 7u;
@@ -355,7 +372,10 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
     }
 
     unsigned exceptions = 0;
-    if ((isnan(exact) && !isnan(source) && !isnan(rhs)) ||
+    bool signaling_source = fpr_is_signaling_nan(c, fs, source_double);
+    bool signaling_rhs = fn <= 0x03u && fpr_is_signaling_nan(c, ft, source_double);
+    if (signaling_source || signaling_rhs ||
+        (isnan(exact) && !isnan(source) && !isnan(rhs)) ||
         (fn == 0x04u && source < 0.0L) ||
         (fn == 0x03u && source == 0.0L && rhs == 0.0L)) {
         exceptions |= FPU_EX_INVALID;

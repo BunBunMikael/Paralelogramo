@@ -316,7 +316,7 @@ static void test_sp_and_si_dma(void)
     assert(n64_bus_write32(&machine, 0x300u, 0xaabbccddu));
     assert(n64_bus_write32(&machine, 0x304u, 0x01020304u));
     assert(n64_bus_write32(&machine, 0x04800000u, 0x300u));
-    assert(n64_bus_write32(&machine, 0x04800004u, 0x1fc007c0u));
+    assert(n64_bus_write32(&machine, 0x04800010u, 0x1fc007c0u));
     uint32_t si_status = 0;
     assert(n64_bus_read32(&machine, 0x04800018u, &si_status));
     assert(si_status & 1u);
@@ -1809,7 +1809,7 @@ static void test_pif_controller_read(void)
     assert(n64_bus_write32(&machine, 0x504u, 0u));
     assert(n64_bus_write32(&machine, 0x53cu, 0x00000001u));
     assert(n64_bus_write32(&machine, 0x04800000u, 0x500u));
-    assert(n64_bus_write32(&machine, 0x04800004u, 0x1fc007c0u));
+    assert(n64_bus_write32(&machine, 0x04800010u, 0x1fc007c0u));
 
     /* SI write parses the command list but does not execute the controller request. */
     assert(machine.joy_address[0] == 0u);

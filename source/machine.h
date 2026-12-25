@@ -118,6 +118,13 @@ typedef struct {
     uint32_t rdp_queue_size;
     uint32_t rdp_queue_offset;
     uint64_t rdp_commands_processed;
+    /* DP work is submitted immediately to the asynchronous backend, while
+     * completion and SYNC_FULL interrupts retire on the emulated RCP clock. */
+    uint64_t dpc_cycles_total;
+    uint64_t dpc_cycles_elapsed;
+    uint64_t dpc_sync_target_cycles[256];
+    uint16_t dpc_sync_head;
+    uint16_t dpc_sync_count;
     bool dpc_start_valid;
     bool dpc_end_valid;
     bool dpc_ready;

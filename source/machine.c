@@ -155,10 +155,23 @@ void n64_machine_rdp_flush(N64Machine *m)
              * between texture and raster operations. The full-sync command
              * is ordered after all preceding work by the command processor;
              * wait for its completion before latching MI_INTR_DP. */
+            /* Each 64-bit RDP command word consumes DP pipeline time.
+             * SYNC_FULL records a fence at the end of all preceding work;
+             * the interrupt is raised later by the shared machine scheduler. */
+            if (opcode >= 8u)
+                m->dpc_cycles_total += (uint64_t)command_words * 2u;
             if (opcode == 0x29u) {
-                if (m->rdp_backend)
-                    n64_rdp_vulkan_sync_full(m->rdp_backend);
-                n64_machine_raise_interrupt(m, N64_MI_INTR_DP);
+                uint16_t tail = (uint16_t)((m->dpc_sync_head +
+                                            m->dpc_sync_count) & 255u);
+                if (m->dpc_sync_count < 256u) {
+                    m->dpc_sync_target_cycles[tail] = m->dpc_cycles_total;
+                    m->dpc_sync_count++;
+                } else {
+                    /* Preserve ordering under pathological command streams:
+                     * coalesce overflow behind the final queued full-sync. */
+                    uint16_t last = (uint16_t)((tail - 1u) & 255u);
+                    m->dpc_sync_target_cycles[last] = m->dpc_cycles_total;
+                }
             }
             consumed += command_words;
         }
@@ -190,9 +203,9 @@ void n64_machine_rdp_flush(N64Machine *m)
     m->dpc_regs[2] = end;
     m->dpc_end_valid = false;
     m->dpc_regs[5] = 0;
-    m->dpc_regs[6] = 0;
+    m->dpc_regs[6] = (m->dpc_cycles_total > m->dpc_cycles_elapsed) ? 1u : 0u;
     m->dpc_regs[7] = 0;
-    m->dpc_ready = true;
+    m->dpc_ready = (m->dpc_regs[6] == 0u);
 }
 
 static bool rdram_copy_from_cart(N64Machine *m, uint32_t dram, uint32_t cart,
@@ -1256,6 +1269,33 @@ bool n64_machine_cpu_interrupt_pending(const N64Machine *machine)
     return machine && (machine->mi_intr & machine->mi_intr_mask) != 0;
 }
 
+static void dpc_advance(N64Machine *machine, uint32_t cycles)
+{
+    if (!machine || !cycles)
+        return;
+
+    machine->dpc_cycles_elapsed += cycles;
+    while (machine->dpc_sync_count) {
+        uint16_t head = machine->dpc_sync_head;
+        if (machine->dpc_sync_target_cycles[head] >
+            machine->dpc_cycles_elapsed)
+            break;
+
+        if (machine->rdp_backend)
+            n64_rdp_vulkan_sync_full(machine->rdp_backend);
+        n64_machine_raise_interrupt(machine, N64_MI_INTR_DP);
+        machine->dpc_sync_head = (uint16_t)((head + 1u) & 255u);
+        machine->dpc_sync_count--;
+    }
+
+    if (!machine->dpc_end_valid &&
+        machine->dpc_cycles_elapsed >= machine->dpc_cycles_total) {
+        machine->dpc_regs[5] = 0;
+        machine->dpc_regs[6] = 0;
+        machine->dpc_ready = true;
+    }
+}
+
 void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
 {
     if (!machine || !cycles)
@@ -1292,6 +1332,7 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
 
         machine->cycles += step;
         machine->vi_cycle_accumulator += step;
+        dpc_advance(machine, step);
 
         /* The RSP runs at two thirds of the VR4300 clock. Keep its fractional
          * clock phase across scheduler slices and execute tasks on the shared

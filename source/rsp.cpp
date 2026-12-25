@@ -32,8 +32,8 @@ static inline int32_t sign_extend_7(uint32_t value)
 
 using VectorOp = void (*)(RSP::CPUState *, unsigned, unsigned, unsigned, unsigned);
 static const VectorOp vector_ops[64] = {
-    RSP_VMULF, RSP_VMULU, nullptr, nullptr, RSP_VMUDL, RSP_VMUDM, RSP_VMUDN, RSP_VMUDH,
-    RSP_VMACF, RSP_VMACU, nullptr, nullptr, RSP_VMADL, RSP_VMADM, RSP_VMADN, RSP_VMADH,
+    RSP_VMULF, RSP_VMULU, RSP_VRNDP, RSP_VMULQ, RSP_VMUDL, RSP_VMUDM, RSP_VMUDN, RSP_VMUDH,
+    RSP_VMACF, RSP_VMACU, RSP_VRNDN, RSP_VMACQ, RSP_VMADL, RSP_VMADM, RSP_VMADN, RSP_VMADH,
     RSP_VADD, RSP_VSUB, nullptr, RSP_VABS, RSP_VADDC, RSP_VSUBC, nullptr, nullptr,
     nullptr, nullptr, nullptr, nullptr, nullptr, RSP_VSAR, nullptr, nullptr,
     RSP_VLT, RSP_VEQ, RSP_VNE, RSP_VGE, RSP_VCL, RSP_VCH, RSP_VCR, RSP_VMRG,

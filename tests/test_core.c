@@ -1246,8 +1246,8 @@ static void test_vr4300_kernel_segments_obey_privilege_mode(void)
     N64Cpu cpu;
     n64_cpu_reset(&cpu);
     cpu.tlb[0].entry_hi = 0x00400000u;
-    cpu.tlb[0].entry_lo0 = 0x47u; /* PFN 1, global, valid, dirty. */
-    cpu.tlb[0].entry_lo1 = 0x47u;
+    cpu.tlb[0].entry_lo0 = 0x07u; /* PFN 0, global, valid, dirty. */
+    cpu.tlb[0].entry_lo1 = 0x07u;
     cpu.pc = 0x00400100u;
     cpu.next_pc = cpu.pc + 4u;
     cpu.gpr[8] = 0xffffffff80000200ull;
@@ -1258,8 +1258,8 @@ static void test_vr4300_kernel_segments_obey_privilege_mode(void)
 
     n64_cpu_reset(&cpu);
     cpu.tlb[0].entry_hi = 0x00400000u;
-    cpu.tlb[0].entry_lo0 = 0x47u;
-    cpu.tlb[0].entry_lo1 = 0x47u;
+    cpu.tlb[0].entry_lo0 = 0x07u;
+    cpu.tlb[0].entry_lo1 = 0x07u;
     cpu.pc = 0x00400100u;
     cpu.next_pc = cpu.pc + 4u;
     cpu.gpr[8] = 0xffffffff80000200ull;

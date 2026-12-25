@@ -77,18 +77,13 @@ static void sp_mem_write8(N64Machine *m, uint32_t offset, uint8_t value)
 
 void n64_machine_rdp_flush(N64Machine *m)
 {
-    /* Command lengths are measured in 64-bit RDP words, not uint32_t words.
-     * Most commands occupy one pair; texture rectangles occupy two pairs,
-     * while triangle commands have opcode-dependent variable lengths. */
+    /* Lengths are in 64-bit RDP words. Most commands occupy one pair;
+     * texture rectangles occupy two pairs and triangles are variable-sized. */
     static const uint8_t command_length[64] = {
-        1,1,1,1,1,1,1,1,
-        4,6,12,14,12,14,20,22,
-        1,1,1,1,1,1,1,1,
-        1,1,1,1,1,1,1,1,
-        1,1,1,1,2,2,1,1,
-        1,1,1,1,1,1,1,1,
-        1,1,1,1,1,1,1,1,
-        1,1,1,1,1,1,1,1
+        1,1,1,1,1,1,1,1,4,6,12,14,12,14,20,22,
+        1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
+        1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,
+        1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
     };
     if (!m || !m->rdp_command_buffer || (m->dpc_regs[3] & 0x02u))
         return;
@@ -98,64 +93,92 @@ void n64_machine_rdp_flush(N64Machine *m)
     if (current >= end)
         return;
 
-    uint32_t length = (end - current) / 8u;
-    if (m->rdp_queue_size > N64_RDP_QUEUE_CAPACITY ||
-        length > N64_RDP_QUEUE_CAPACITY - m->rdp_queue_size)
-        return;
-
     m->dpc_regs[5] = 1u; /* buffer busy */
     m->dpc_regs[6] = 1u; /* pipe busy */
     m->dpc_start_gclk = true;
     m->dpc_ready = false;
 
+    /* Stream large display lists through the bounded queue. The old code
+     * rejected an entire DPC range when it exceeded the queue capacity,
+     * permanently stalling the display list. Retain only an incomplete
+     * trailing command between chunks / DPC_END writes. */
     while (current < end) {
-        uint32_t first, second;
-        if (m->dpc_regs[3] & 1u) {
-            uint32_t address = current & 0x0ff8u;
-            first = m->sp_mem[(address >> 2) & 0x3ffu];
-            second = m->sp_mem[((address + 4u) >> 2) & 0x3ffu];
-        } else {
-            uint32_t mask = (uint32_t)(m->rdram_size - 1u);
-            first = load_be32(m->rdram + (current & mask));
-            second = load_be32(m->rdram + ((current + 4u) & mask));
-        }
-        m->rdp_command_buffer[m->rdp_queue_size * 2u] = first;
-        m->rdp_command_buffer[m->rdp_queue_size * 2u + 1u] = second;
-        m->rdp_queue_size++;
-        current += 8u;
-    }
-
-    while (m->rdp_queue_offset < m->rdp_queue_size) {
-        uint32_t first = m->rdp_command_buffer[m->rdp_queue_offset * 2u];
-        uint32_t opcode = (first >> 24) & 0x3fu;
-        uint32_t command_words = command_length[opcode];
-        if (m->rdp_queue_offset + command_words > m->rdp_queue_size) {
-            /* Keep an incomplete command at the head for the next DPC_END. */
-            m->dpc_regs[0] = end;
-            m->dpc_regs[2] = end;
-            m->dpc_end_valid = true;
+        uint32_t free_words = N64_RDP_QUEUE_CAPACITY - m->rdp_queue_size;
+        if (!free_words) {
             m->dpc_regs[5] = 0;
             m->dpc_regs[6] = 0;
             m->dpc_ready = true;
             return;
         }
 
-        if (opcode >= 8u) {
-            m->rdp_commands_processed++;
-            if (m->rdp_backend)
-                n64_rdp_vulkan_enqueue(m->rdp_backend, command_words * 2u,
-                                       m->rdp_command_buffer + m->rdp_queue_offset * 2u);
+        uint32_t remaining = (end - current) / 8u;
+        uint32_t copy_words = remaining < free_words ? remaining : free_words;
+        for (uint32_t i = 0; i < copy_words; i++) {
+            uint32_t address = current + i * 8u;
+            uint32_t first, second;
+            if (m->dpc_regs[3] & 1u) {
+                uint32_t local = address & 0x0ff8u;
+                first = m->sp_mem[(local >> 2) & 0x3ffu];
+                second = m->sp_mem[((local + 4u) >> 2) & 0x3ffu];
+            } else {
+                uint32_t mask = (uint32_t)(m->rdram_size - 1u);
+                first = load_be32(m->rdram + (address & mask));
+                second = load_be32(m->rdram + ((address + 4u) & mask));
+            }
+            uint32_t slot = (m->rdp_queue_size + i) * 2u;
+            m->rdp_command_buffer[slot] = first;
+            m->rdp_command_buffer[slot + 1u] = second;
         }
-        if (opcode == 0x29u) {
-            if (m->rdp_backend)
-                n64_rdp_vulkan_sync_full(m->rdp_backend);
-            n64_machine_raise_interrupt(m, N64_MI_INTR_DP);
+        m->rdp_queue_size += copy_words;
+        current += copy_words * 8u;
+
+        uint32_t consumed = 0;
+        while (consumed < m->rdp_queue_size) {
+            uint32_t first = m->rdp_command_buffer[consumed * 2u];
+            uint32_t opcode = (first >> 24) & 0x3fu;
+            uint32_t command_words = command_length[opcode];
+            if (consumed + command_words > m->rdp_queue_size)
+                break;
+
+            if (opcode >= 8u) {
+                m->rdp_commands_processed++;
+                if (m->rdp_backend)
+                    n64_rdp_vulkan_enqueue(
+                        m->rdp_backend, command_words * 2u,
+                        m->rdp_command_buffer + consumed * 2u);
+            }
+            if (opcode == 0x29u) {
+                if (m->rdp_backend)
+                    n64_rdp_vulkan_sync_full(m->rdp_backend);
+                n64_machine_raise_interrupt(m, N64_MI_INTR_DP);
+            }
+            consumed += command_words;
         }
-        m->rdp_queue_offset += command_words;
+
+        if (consumed) {
+            uint32_t pending = m->rdp_queue_size - consumed;
+            if (pending)
+                memmove(m->rdp_command_buffer,
+                        m->rdp_command_buffer + consumed * 2u,
+                        (size_t)pending * 2u * sizeof(uint32_t));
+            m->rdp_queue_size = pending;
+        }
+
+        /* A full chunk can end in the middle of a long triangle command.
+         * With a 32K-word queue this is only possible if the trailing
+         * command itself is incomplete; the next iteration has no space
+         * only if the queue capacity is smaller than a legal command. */
+        if (m->rdp_queue_size == N64_RDP_QUEUE_CAPACITY) {
+            m->dpc_regs[2] = current;
+            m->dpc_end_valid = true;
+            m->dpc_regs[5] = 0;
+            m->dpc_regs[6] = 0;
+            m->dpc_ready = true;
+            return;
+        }
     }
 
     m->rdp_queue_offset = 0;
-    m->rdp_queue_size = 0;
     m->dpc_regs[2] = end;
     m->dpc_end_valid = false;
     m->dpc_regs[5] = 0;

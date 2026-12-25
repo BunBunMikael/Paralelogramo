@@ -1151,11 +1151,35 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         { uint32_t physical=0; (void)translate_address(c,address,false,&physical); c->llbit=true; c->ll_address=physical; c->ll_version=(physical<m->rdram_size&&m->rdram_write_versions)?m->rdram_write_versions[physical/N64_RDRAM_RESERVATION_GRANULE]:0; }
         write_rt=true; break;
     }
-    case 0x1f: /* SPECIAL3 subset */
-        if (fn==0x00) { unsigned pos=SA(ins), size=RD(ins)+1; uint64_t mask=size>=64?~0ull:((1ull<<size)-1); result=(uint32_t)((b>>pos)&mask); write_rt=true; }
-        else if (fn==0x04) { unsigned pos=SA(ins), size=RD(ins)+1; uint64_t mask=size>=64?~0ull:((1ull<<size)-1); uint32_t v=(uint32_t)((b&mask)<<pos); if(!n64_bus_write32(m,(uint32_t)address,v)){take_exception=true;exc=5;bad=address;} }
-        else take_exception=true;
+    case 0x1f: { /* SPECIAL3: EXT and INS bitfield operations. */
+        unsigned pos = SA(ins);
+        unsigned msb = RD(ins);
+        if (fn == 0x00u) { /* EXT rt, rs, pos, size */
+            unsigned size = msb + 1u;
+            if (pos + size > 32u) {
+                take_exception = true;
+            } else {
+                uint32_t mask = size == 32u ? UINT32_MAX : ((1u << size) - 1u);
+                result = (a >> pos) & mask;
+                write_rt = true;
+            }
+        } else if (fn == 0x04u) { /* INS rt, rs, pos, size */
+            if (msb < pos) {
+                take_exception = true;
+            } else {
+                unsigned size = msb - pos + 1u;
+                uint32_t field_mask = size == 32u ? UINT32_MAX : ((1u << size) - 1u);
+                uint32_t shifted_mask = field_mask << pos;
+                result = ((uint32_t)b & ~shifted_mask) |
+                         (((uint32_t)a & field_mask) << pos);
+                result = sx32((uint32_t)result);
+                write_rt = true;
+            }
+        } else {
+            take_exception = true;
+        }
         break;
+    }
     case 0x28: case 0x29: case 0x2b: case 0x3f:
         if (!write_mem(c,m,address,op==0x28?1:op==0x29?2:op==0x2b?4:8,b,&exc)) {take_exception=true;bad=address;}
         break;

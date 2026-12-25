@@ -1176,6 +1176,44 @@ static void test_vr4300_divide_by_zero_results(void)
     unlink(path);
 }
 
+static void test_vr4300_ext_ins_bitfield_operations(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+    N64Cpu cpu;
+    n64_cpu_reset(&cpu);
+    cpu.pc = 0xffffffff80000100ull;
+    cpu.next_pc = cpu.pc + 4u;
+
+    uint32_t ext = (0x1fu << 26) | (8u << 21) | (9u << 16) |
+                   (7u << 11) | (8u << 6) | 0x00u; /* EXT t1,t0,8,8 */
+    uint32_t ins = (0x1fu << 26) | (8u << 21) | (9u << 16) |
+                   (15u << 11) | (8u << 6) | 0x04u; /* INS t1,t0,8,8 */
+    assert(n64_bus_write32(&machine, 0x100u, ext));
+    assert(n64_bus_write32(&machine, 0x104u, ins));
+
+    cpu.gpr[8] = 0x12345678u;
+    cpu.gpr[9] = 0xffffffffaabbccddu;
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(cpu.gpr[9] == 0x56u);
+
+    cpu.pc = 0xffffffff80000104ull;
+    cpu.next_pc = cpu.pc + 4u;
+    cpu.gpr[8] = 0x000000abu;
+    cpu.gpr[9] = 0xffffffffaabbccddu;
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(cpu.gpr[9] == 0xffffffffaabbabddull);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_vr4300_config_register_writable_cache_mode_only(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -2031,6 +2069,7 @@ int main(void)
     test_vr4300_wait_and_interrupt_wakeup();
     test_vr4300_64bit_branch_comparisons();
     test_vr4300_divide_by_zero_results();
+    test_vr4300_ext_ins_bitfield_operations();
     test_vr4300_config_register_writable_cache_mode_only();
     test_vr4300_count_compare_divider();
     test_vr4300_unaligned_64bit_memory_ops();

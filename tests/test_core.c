@@ -1720,13 +1720,15 @@ static void test_generic_pif_challenge_complements_all_nibbles(void)
     N64Machine machine={0};
     assert(n64_machine_init(&machine,&rom));
     machine.cic_model=N64_CIC_UNKNOWN;
-    for(unsigned i=0;i<15u;i++)
+    uint8_t expected[15];
+    for(unsigned i=0;i<15u;i++) {
         machine.pif_ram[0x30u+i]=(uint8_t)(i*7u+3u);
-    uint8_t expected_last=(uint8_t)((~machine.pif_ram[0x3eu])&0xffu);
+        expected[i]=(uint8_t)~machine.pif_ram[0x30u+i];
+    }
     machine.pif_ram[63]=0x02u;
     n64_machine_pif_challenge(&machine);
-    assert(machine.pif_ram[0x3eu]==expected_last);
-    assert(machine.pif_ram[0x2eu]==0u || machine.pif_ram[0x2eu]!=0u);
+    for(unsigned i=0;i<15u;i++)
+        assert(machine.pif_ram[0x30u+i]==expected[i]);
     n64_machine_destroy(&machine);
     rom_unload(&rom);
     unlink(path);

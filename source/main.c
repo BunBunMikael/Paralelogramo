@@ -148,14 +148,22 @@ static void update_controller(N64Machine *machine, unsigned player, u64 buttons,
     if (buttons & HidNpadButton_X) mapped |= 0x0001u;
     if (buttons & HidNpadButton_Y) mapped |= 0x0004u;
 
+    if (player >= 4u)
+        return;
+    machine->controller[player].connected = padIsConnected(pad);
+    if (!machine->controller[player].connected) {
+        machine->controller[player].buttons = 0;
+        machine->controller[player].stick_x = 0;
+        machine->controller[player].stick_y = 0;
+        return;
+    }
+
     HidAnalogStickState stick = padGetStickPos(pad, 0);
     HidAnalogStickState cstick = padGetStickPos(pad, 1);
     if (cstick.y > 12000) mapped |= 0x0008u;
     if (cstick.y < -12000) mapped |= 0x0004u;
     if (cstick.x < -12000) mapped |= 0x0002u;
     if (cstick.x > 12000) mapped |= 0x0001u;
-    if (player >= 4u)
-        return;
     machine->controller[player].buttons = mapped;
     machine->controller[player].stick_x = (int8_t)(stick.x / 256);
     machine->controller[player].stick_y = (int8_t)(stick.y / 256);

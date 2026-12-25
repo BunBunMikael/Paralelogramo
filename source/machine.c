@@ -365,12 +365,12 @@ static void pif_run_joybus(N64Machine *m)
         bool valid = false;
         if (channel < 4 && send_len >= 1u) {
             const N64ControllerState *pad = &m->controller[channel];
-            if (command == 0x00u && recv_len >= 3u) {
+            if (pad->connected && command == 0x00u && recv_len >= 3u) {
                 m->pif_ram[output + 0u] = 0x05u;
                 m->pif_ram[output + 1u] = 0x00u;
-                m->pif_ram[output + 2u] = 0x02u;
+                m->pif_ram[output + 2u] = 0x00u;
                 valid = true;
-            } else if (command == 0x01u && recv_len >= 4u) {
+            } else if (pad->connected && command == 0x01u && recv_len >= 4u) {
                 m->pif_ram[output + 0u] = (uint8_t)(pad->buttons >> 8);
                 m->pif_ram[output + 1u] = (uint8_t)pad->buttons;
                 m->pif_ram[output + 2u] = (uint8_t)pad->stick_x;

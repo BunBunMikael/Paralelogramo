@@ -44,6 +44,7 @@ typedef struct {
     uint16_t buttons;
     int8_t stick_x;
     int8_t stick_y;
+    bool connected;
 } N64ControllerState;
 
 typedef struct {

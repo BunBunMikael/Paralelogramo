@@ -1720,6 +1720,7 @@ static void test_pif_controller_read(void)
     N64Machine machine = {0};
     assert(n64_machine_init(&machine, &rom));
 
+    machine.controller[0].connected = true;
     machine.controller[0].buttons = 0x8123u;
     machine.controller[0].stick_x = -12;
     machine.controller[0].stick_y = 34;

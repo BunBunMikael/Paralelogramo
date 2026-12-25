@@ -113,3 +113,12 @@ timeline. A PIF read consumes 3,000 N64 system cycles and a PIF write consumes
 device DMA, VI, AI, PI, SI, and RSP events continue to advance while the CPU is
 waiting on the PIF bus. SI DMA transfers retain their own transfer timing and
 do not pay these CPU bus-access costs.
+
+
+## Controller connection state
+
+The frontend refreshes each of the four N64 controller connection states from
+libnx on every input poll. Disconnects clear the corresponding button and
+analog state immediately. Joybus controller status and button-read commands
+now return the channel's no-device error when no controller is connected;
+connected controllers report the standard no-accessory status.

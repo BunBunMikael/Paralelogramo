@@ -58,6 +58,8 @@ typedef struct {
     uint32_t count;
     uint32_t skip;
     uint64_t cycles_remaining;
+    uint32_t blocks_transferred;
+    uint8_t cycle_phase;
     bool dram_to_sp;
 } N64SpDma;
 

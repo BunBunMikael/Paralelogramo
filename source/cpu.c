@@ -769,23 +769,46 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         case 0x13: c->lo=a; break;
         case 0x18: { int64_t x=(int32_t)a,y=(int32_t)b,z=x*y; c->lo=sx32((uint32_t)z); c->hi=sx32((uint32_t)((uint64_t)z>>32)); break; }
         case 0x19: { uint64_t z=(uint64_t)(uint32_t)a*(uint32_t)b; c->lo=sx32((uint32_t)z); c->hi=sx32((uint32_t)(z>>32)); break; }
-        case 0x1a:
-            if ((int32_t)b) {
-                int32_t dividend=(int32_t)a, divisor=(int32_t)b;
-                if (dividend==INT32_MIN && divisor==-1) { c->lo=sx32((uint32_t)INT32_MIN); c->hi=0; }
-                else { c->lo=sx32((uint32_t)(dividend/divisor)); c->hi=sx32((uint32_t)(dividend%divisor)); }
+        case 0x1a: {
+            int32_t dividend=(int32_t)a, divisor=(int32_t)b;
+            if (!divisor) {
+                c->lo=sx32(dividend<0 ? 1u : UINT32_MAX);
+                c->hi=sx32((uint32_t)dividend);
+            } else if (dividend==INT32_MIN && divisor==-1) {
+                c->lo=sx32((uint32_t)INT32_MIN);
+                c->hi=0;
+            } else {
+                c->lo=sx32((uint32_t)(dividend/divisor));
+                c->hi=sx32((uint32_t)(dividend%divisor));
             }
             break;
-        case 0x1b: if ((uint32_t)b) { c->lo=sx32((uint32_t)a/(uint32_t)b); c->hi=sx32((uint32_t)a%(uint32_t)b); } break;
+        }
+        case 0x1b:
+            if (!(uint32_t)b) {
+                c->lo=sx32(UINT32_MAX);
+                c->hi=sx32((uint32_t)a);
+            } else {
+                c->lo=sx32((uint32_t)a/(uint32_t)b);
+                c->hi=sx32((uint32_t)a%(uint32_t)b);
+            }
+            break;
         case 0x1c: { __int128_t z=(__int128_t)(int64_t)a*(__int128_t)(int64_t)b; c->lo=(uint64_t)z; c->hi=(uint64_t)(z>>64); break; }
         case 0x1d: { __uint128_t z=(__uint128_t)a*(__uint128_t)b; c->lo=(uint64_t)z; c->hi=(uint64_t)(z>>64); break; }
         case 0x1e:
-            if (b) {
-                if (a==0x8000000000000000ull && b==UINT64_MAX) { c->lo=a; c->hi=0; }
-                else { c->lo=(uint64_t)((int64_t)a/(int64_t)b); c->hi=(uint64_t)((int64_t)a%(int64_t)b); }
+            if (!b) {
+                c->lo=((int64_t)a<0) ? 1u : UINT64_MAX;
+                c->hi=a;
+            } else if (a==0x8000000000000000ull && b==UINT64_MAX) {
+                c->lo=a; c->hi=0;
+            } else {
+                c->lo=(uint64_t)((int64_t)a/(int64_t)b);
+                c->hi=(uint64_t)((int64_t)a%(int64_t)b);
             }
             break;
-        case 0x1f: if (b) { c->lo=a/b; c->hi=a%b; } break;
+        case 0x1f:
+            if (!b) { c->lo=UINT64_MAX; c->hi=a; }
+            else { c->lo=a/b; c->hi=a%b; }
+            break;
         case 0x20: { int32_t z; if (__builtin_add_overflow((int32_t)a,(int32_t)b,&z)) {take_exception=true;exc=12;} else {result=sx32((uint32_t)z);write_rd=true;} break; }
         case 0x22: { int32_t z; if (__builtin_sub_overflow((int32_t)a,(int32_t)b,&z)) {take_exception=true;exc=12;} else {result=sx32((uint32_t)z);write_rd=true;} break; }
         case 0x21: result=sx32((uint32_t)a+(uint32_t)b); write_rd=true; break;

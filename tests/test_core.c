@@ -1128,6 +1128,54 @@ static void test_vr4300_unaligned_64bit_memory_ops(void)
     unlink(path);
 }
 
+static void test_vr4300_divide_by_zero_results(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+    N64Cpu cpu;
+    n64_cpu_reset(&cpu);
+    cpu.pc = 0xffffffff80000100ull;
+    cpu.next_pc = cpu.pc + 4u;
+
+    const uint32_t div = (8u << 21) | (9u << 16) | 0x1au;
+    const uint32_t divu = (8u << 21) | (9u << 16) | 0x1bu;
+    const uint32_t ddiv = (8u << 21) | (9u << 16) | 0x1eu;
+    const uint32_t ddivu = (8u << 21) | (9u << 16) | 0x1fu;
+    assert(n64_bus_write32(&machine, 0x100u, div));
+    assert(n64_bus_write32(&machine, 0x104u, divu));
+    assert(n64_bus_write32(&machine, 0x108u, ddiv));
+    assert(n64_bus_write32(&machine, 0x10cu, ddivu));
+
+    cpu.gpr[8] = (uint64_t)(int64_t)-7;
+    cpu.gpr[9] = 0;
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(cpu.lo == 1u && cpu.hi == (uint64_t)(int64_t)-7);
+
+    cpu.pc = 0xffffffff80000104ull; cpu.next_pc = cpu.pc + 4u;
+    cpu.gpr[8] = 7u; cpu.gpr[9] = 0;
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(cpu.lo == 0xffffffffull && cpu.hi == 7u);
+
+    cpu.pc = 0xffffffff80000108ull; cpu.next_pc = cpu.pc + 4u;
+    cpu.gpr[8] = UINT64_C(0x8000000000000001); cpu.gpr[9] = 0;
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(cpu.lo == 1u && cpu.hi == UINT64_C(0x8000000000000001));
+
+    cpu.pc = 0xffffffff8000010cull; cpu.next_pc = cpu.pc + 4u;
+    cpu.gpr[8] = UINT64_C(0x123456789abcdef0); cpu.gpr[9] = 0;
+    assert(n64_cpu_step(&cpu, &machine));
+    assert(cpu.lo == UINT64_MAX && cpu.hi == UINT64_C(0x123456789abcdef0));
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_vr4300_count_compare_divider(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -1951,6 +1999,7 @@ int main(void)
     test_vr4300_integer_execution();
     test_vr4300_wait_and_interrupt_wakeup();
     test_vr4300_64bit_branch_comparisons();
+    test_vr4300_divide_by_zero_results();
     test_vr4300_count_compare_divider();
     test_vr4300_unaligned_64bit_memory_ops();
     test_vr4300_64bit_trap_instructions();

@@ -15,6 +15,113 @@
 
 static N64VulkanProbe vulkan_probe;
 
+typedef struct {
+    HidVibrationDeviceHandle handles[2];
+    HidNpadIdType id;
+    HidNpadStyleTag style;
+    unsigned count;
+    bool initialized;
+    bool last_active;
+    bool state_sent;
+} N64RumbleOutput;
+
+static N64RumbleOutput rumble_output[4];
+
+static void rumble_send_off(N64RumbleOutput *output)
+{
+    if (!output->initialized || !output->state_sent || !output->last_active)
+        return;
+    if (output->style == HidNpadStyleTag_NpadGc) {
+        (void)hidSendVibrationGcErmCommand(output->handles[0], HidVibrationGcErmCommand_Stop);
+    } else {
+        HidVibrationValue value = {0.0f, 160.0f, 0.0f, 320.0f};
+        for (unsigned i = 0; i < output->count; i++)
+            (void)hidSendVibrationValue(output->handles[i], &value);
+    }
+    output->last_active = false;
+    output->state_sent = true;
+}
+
+static bool rumble_initialize(N64RumbleOutput *output, HidNpadIdType id)
+{
+    uint32_t styles = hidGetNpadStyleSet(id);
+    HidNpadStyleTag style;
+    unsigned count = 1u;
+    if (styles & HidNpadStyleTag_NpadFullKey) {
+        style = HidNpadStyleTag_NpadFullKey;
+        count = 2u;
+    } else if (styles & HidNpadStyleTag_NpadHandheld) {
+        style = HidNpadStyleTag_NpadHandheld;
+        count = 2u;
+    } else if (styles & HidNpadStyleTag_NpadJoyDual) {
+        style = HidNpadStyleTag_NpadJoyDual;
+        count = 2u;
+    } else if (styles & HidNpadStyleTag_NpadJoyLeft) {
+        style = HidNpadStyleTag_NpadJoyLeft;
+    } else if (styles & HidNpadStyleTag_NpadJoyRight) {
+        style = HidNpadStyleTag_NpadJoyRight;
+    } else if (styles & HidNpadStyleTag_NpadGc) {
+        style = HidNpadStyleTag_NpadGc;
+    } else {
+        return false;
+    }
+
+    HidVibrationDeviceHandle handles[2] = {0};
+    if (R_FAILED(hidInitializeVibrationDevices(handles, (s32)count, id, style)))
+        return false;
+    output->handles[0] = handles[0];
+    output->handles[1] = handles[1];
+    output->id = id;
+    output->style = style;
+    output->count = count;
+    output->initialized = true;
+    output->last_active = false;
+    output->state_sent = false;
+    return true;
+}
+
+static void update_rumble_output(PadState pads[4], N64Machine *machine)
+{
+    static const HidNpadIdType ids[4] = {
+        HidNpadIdType_No1, HidNpadIdType_No2,
+        HidNpadIdType_No3, HidNpadIdType_No4
+    };
+    for (unsigned player = 0; player < 4u; player++) {
+        N64RumbleOutput *output = &rumble_output[player];
+        if (!machine->controller[player].connected) {
+            rumble_send_off(output);
+            output->initialized = false;
+            continue;
+        }
+        HidNpadIdType id = (player == 0u && padIsHandheld(&pads[0]))
+            ? HidNpadIdType_Handheld : ids[player];
+        if (output->initialized && output->id != id) {
+            rumble_send_off(output);
+            output->initialized = false;
+        }
+        if (!output->initialized && !rumble_initialize(output, id))
+            continue;
+
+        bool active = machine->controller[player].rumble_active;
+        if (!output->state_sent || active != output->last_active) {
+            if (output->style == HidNpadStyleTag_NpadGc) {
+                (void)hidSendVibrationGcErmCommand(
+                    output->handles[0],
+                    active ? HidVibrationGcErmCommand_Start : HidVibrationGcErmCommand_Stop);
+            } else {
+                HidVibrationValue value = active
+                    ? (HidVibrationValue){0.5f, 160.0f, 0.5f, 320.0f}
+                    : (HidVibrationValue){0.0f, 160.0f, 0.0f, 320.0f};
+                for (unsigned i = 0; i < output->count; i++)
+                    (void)hidSendVibrationValue(output->handles[i], &value);
+            }
+            output->last_active = active;
+            output->state_sent = true;
+        }
+    }
+}
+
+
 static void draw_vulkan_status(void)
 {
     printf("NVK preflight: ");
@@ -155,6 +262,7 @@ static void update_controller(N64Machine *machine, unsigned player, u64 buttons,
         machine->controller[player].buttons = 0;
         machine->controller[player].stick_x = 0;
         machine->controller[player].stick_y = 0;
+        machine->controller[player].rumble_active = false;
         return;
     }
 
@@ -241,6 +349,7 @@ int main(int argc, char *argv[])
                 n64_audio_poll(machine.audio_backend);
             if (cpu_started) {
                 n64_cpu_run(&cpu, &machine, 1562500u);
+                update_rumble_output(pads, &machine);
                 if (machine.rdp_backend) {
                     unsigned width = 0, height = 0;
                     const uint8_t *rgba = n64_rdp_vulkan_scanout(

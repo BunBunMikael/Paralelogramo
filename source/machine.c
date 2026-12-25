@@ -669,6 +669,15 @@ static uint64_t pi_dma_duration(const N64Machine *m, uint32_t dram,
     return cycles ? cycles : 1u;
 }
 
+uint32_t n64_machine_pi_cpu_read_cycles(const N64Machine *machine,
+                                            uint32_t cart_address,
+                                            uint32_t length)
+{
+    if (!machine || !length || cart_address < N64_CART_ROM_BASE)
+        return 0u;
+    return (uint32_t)pi_dma_duration(machine, cart_address, cart_address, length);
+}
+
 static bool pi_begin_dma(N64Machine *m, bool cart_to_rdram, uint32_t length_reg)
 {
     if (m->pi_dma.active) {

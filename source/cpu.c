@@ -613,6 +613,16 @@ static bool read_mem(N64Cpu *c,N64Machine *m,uint64_t a,unsigned size,uint64_t *
     if(size>1 && ((uint32_t)a&(size-1))) { *fault=4; return false; }
     int tr=translate_address(c,a,false,&p);
     if(tr<=0) { *fault=(tr==0||tr==-1)?2u:4u; return false; }
+    /* Cartridge ROM is reached through the PI domain, not RDRAM's cached
+     * path. Charge the configured domain latency/pulse/page/release timing
+     * before returning data so CPU fetches and loads contend with the RCP. */
+    if (m->rom && p >= N64_CART_ROM_BASE) {
+        size_t offset = (size_t)(p - N64_CART_ROM_BASE);
+        if (offset < m->rom->size && size <= m->rom->size - offset) {
+            uint32_t wait = n64_machine_pi_cpu_read_cycles(m, p, size);
+            if (wait) n64_machine_advance_cycles(m, wait);
+        }
+    }
     if(size==1){uint8_t x;if(!n64_bus_read8(m,p,&x)){*fault=7;return false;}*v=x;return true;}
     if(size==2){uint16_t x;if(!n64_bus_read16(m,p,&x)){*fault=7;return false;}*v=x;return true;}
     if(size==4){uint32_t x;if(!n64_bus_read32(m,p,&x)){*fault=7;return false;}*v=x;return true;}

@@ -190,6 +190,9 @@ void n64_machine_raise_interrupt(N64Machine *machine, N64MiInterrupt interrupt);
 void n64_machine_clear_interrupt(N64Machine *machine, N64MiInterrupt interrupt);
 bool n64_machine_cpu_interrupt_pending(const N64Machine *machine);
 void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles);
+uint32_t n64_machine_pi_cpu_read_cycles(const N64Machine *machine,
+                                            uint32_t cart_address,
+                                            uint32_t length);
 void n64_machine_rdp_flush(N64Machine *machine);
 void n64_machine_pif_challenge(N64Machine *machine);
 

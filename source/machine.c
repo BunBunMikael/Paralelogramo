@@ -703,9 +703,10 @@ static void pi_dma_advance(N64Machine *m, uint32_t cycles)
         return;
 
     uint64_t elapsed = dma->total_cycles - dma->cycles_remaining;
+    elapsed += cycles;
+    if (elapsed > dma->total_cycles)
+        elapsed = dma->total_cycles;
     uint64_t target = (elapsed * dma->length) / dma->total_cycles;
-    if (dma->cycles_remaining <= cycles)
-        target = dma->length;
 
     if (target > dma->bytes_transferred) {
         uint32_t amount = (uint32_t)(target - dma->bytes_transferred);

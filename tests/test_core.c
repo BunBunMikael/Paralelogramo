@@ -1347,6 +1347,40 @@ static void test_ai_dma_duration_and_completion(void)
     unlink(path);
 }
 
+static void test_vi_scanline_register_history(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    const uint32_t initial_hstart = 0x00100200u;
+    const uint32_t initial_xscale = 0x00000400u;
+    const uint32_t next_hstart = 0x00200300u;
+    const uint32_t next_xscale = 0x00000600u;
+    assert(n64_bus_write32(&machine, 0x04400024u, initial_hstart));
+    assert(n64_bus_write32(&machine, 0x04400010u, initial_xscale));
+    n64_machine_advance_cycles(&machine, machine.vi_cycles_per_line);
+    assert(machine.vi_scanline_hstart[2] == initial_hstart);
+    assert(machine.vi_scanline_xscale[2] == initial_xscale);
+
+    /* Raster writes become active in the history at the next line boundary. */
+    assert(n64_bus_write32(&machine, 0x04400024u, next_hstart));
+    assert(n64_bus_write32(&machine, 0x04400010u, next_xscale));
+    n64_machine_advance_cycles(&machine, machine.vi_cycles_per_line);
+    assert(machine.vi_scanline_hstart[4] == next_hstart);
+    assert(machine.vi_scanline_xscale[4] == next_xscale);
+    assert(machine.vi_scanline_hstart[5] == next_hstart);
+    assert(machine.vi_scanline_xscale[5] == next_xscale);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_vi_line_counter_and_interrupt(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -1698,6 +1732,7 @@ int main(void)
     test_sp_dma_wraps_local_memory_bank();
     test_rdp_sync_full_command();
     test_vi_line_counter_and_interrupt();
+    test_vi_scanline_register_history();
     test_ai_dma_duration_and_completion();
     test_rdp_partial_command_retention();
     test_rdram_register_interface();

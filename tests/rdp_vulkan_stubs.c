@@ -31,11 +31,18 @@ void n64_rdp_vulkan_set_vi_register(void *backend, unsigned index, uint32_t valu
     (void)backend; (void)index; (void)value;
 }
 void n64_rdp_vulkan_begin_frame(void *backend) { (void)backend; test_rdp_begin_frame_calls++; }
-const uint8_t *n64_rdp_vulkan_scanout(void *backend, uint32_t current_line, unsigned *width, unsigned *height)
+const uint8_t *n64_rdp_vulkan_scanout(void *backend, uint32_t current_line,
+                                      const uint32_t *hstart_history,
+                                      const uint32_t *xscale_history,
+                                      unsigned history_count,
+                                      uint32_t current_hstart, uint32_t current_xscale,
+                                      unsigned *width, unsigned *height)
 {
-    (void)backend; (void)current_line;
+    (void)backend; (void)current_line; (void)hstart_history; (void)xscale_history;
+    (void)history_count; (void)current_hstart; (void)current_xscale;
     if (width) *width = 0;
     if (height) *height = 0;
     return 0;
 }
+
 const char *n64_rdp_vulkan_error(void *backend) { (void)backend; return 0; }

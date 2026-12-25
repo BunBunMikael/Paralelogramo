@@ -103,6 +103,10 @@ extern "C" void n64_rdp_vulkan_begin_frame(void *opaque)
 }
 
 extern "C" const uint8_t *n64_rdp_vulkan_scanout(void *opaque, uint32_t current_line,
+                                                  const uint32_t *hstart_history,
+                                                  const uint32_t *xscale_history,
+                                                  unsigned history_count,
+                                                  uint32_t current_hstart, uint32_t current_xscale,
                                                   unsigned *width, unsigned *height)
 {
     auto *backend = static_cast<N64RdpVulkan *>(opaque);
@@ -112,6 +116,37 @@ extern "C" const uint8_t *n64_rdp_vulkan_scanout(void *opaque, uint32_t current_
         return nullptr;
     backend->processor->set_vi_register(RDP::VIRegister::VCurrentLine, current_line & 1u);
 
+    /* Replay the captured H_START/X_SCALE history so raster changes affect
+     * only scanlines after the hardware latch boundary. */
+    if (hstart_history && xscale_history && history_count > 1u) {
+        const auto hreg = RDP::VIRegister::HStart;
+        const auto xreg = RDP::VIRegister::XScale;
+        uint32_t previous_h = hstart_history[0];
+        uint32_t previous_x = xscale_history[0];
+        backend->processor->set_vi_register(hreg, previous_h);
+        backend->processor->set_vi_register(xreg, previous_x);
+        backend->processor->begin_vi_register_per_scanline(
+            RDP::VideoInterface::PER_SCANLINE_HSTART_BIT |
+            RDP::VideoInterface::PER_SCANLINE_XSCALE_BIT);
+        unsigned first = current_line & 1u;
+        if (first == 0u) first = 2u;
+        for (unsigned line = first; line < history_count; line += 2u) {
+            uint32_t next_h = hstart_history[line];
+            uint32_t next_x = xscale_history[line];
+            if (next_h != previous_h)
+                backend->processor->set_vi_register_for_scanline(
+                    RDP::VideoInterface::PER_SCANLINE_HSTART_BIT, next_h);
+            if (next_x != previous_x)
+                backend->processor->set_vi_register_for_scanline(
+                    RDP::VideoInterface::PER_SCANLINE_XSCALE_BIT, next_x);
+            if (next_h != previous_h || next_x != previous_x)
+                backend->processor->latch_vi_register_for_scanline(line);
+            previous_h = next_h;
+            previous_x = next_x;
+        }
+        backend->processor->end_vi_register_per_scanline();
+    }
+
     /* Match the N64 field-selection path used by the ares integration. Keep
      * the last valid image when VI registers temporarily describe a blank or
      * degenerate frame (common during mode changes and boot-time setup). */
@@ -120,6 +155,8 @@ extern "C" const uint8_t *n64_rdp_vulkan_scanout(void *opaque, uint32_t current_
     options.upscale_deinterlacing = true;
     options.blend_previous_frame = false;
     backend->processor->scanout_sync(backend->pixels, *width, *height, options);
+    backend->processor->set_vi_register(RDP::VIRegister::HStart, current_hstart);
+    backend->processor->set_vi_register(RDP::VIRegister::XScale, current_xscale);
     if (backend->pixels.empty() || !*width || !*height)
         return nullptr;
     return reinterpret_cast<const uint8_t *>(backend->pixels.data());

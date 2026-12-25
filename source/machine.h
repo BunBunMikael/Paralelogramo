@@ -14,6 +14,7 @@
 #define N64_DPC_BASE 0x04100000u
 #define N64_PIF_RAM_SIZE 64u
 #define N64_RDRAM_RESERVATION_GRANULE 16u
+#define N64_VI_SCANLINE_COUNT 1024u
 
 typedef enum {
     N64_MI_INTR_SP = 1u << 0,
@@ -113,6 +114,9 @@ typedef struct {
     bool dpc_ready;
     bool dpc_start_gclk;
     uint32_t vi_regs[14];
+    /* Per-field VI H_START/X_SCALE history, indexed in hardware half-line units. */
+    uint32_t vi_scanline_hstart[N64_VI_SCANLINE_COUNT];
+    uint32_t vi_scanline_xscale[N64_VI_SCANLINE_COUNT];
     uint32_t ai_regs[6];
     uint32_t pi_regs[13];
     N64PiDma pi_dma;

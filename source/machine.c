@@ -994,6 +994,10 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
     machine->dpc_ready = true;
     machine->sp_regs[4] = 0x01u; /* SP starts halted until the CPU submits a task. */
     machine->vi_regs[6] = pal_timing ? 625u : 525u; /* Terminal half-line count. */
+    for (unsigned line = 0; line < N64_VI_SCANLINE_COUNT; line++) {
+        machine->vi_scanline_hstart[line] = machine->vi_regs[1];
+        machine->vi_scanline_xscale[line] = machine->vi_regs[2];
+    }
     machine->pi_regs[5] = 0x0fu;
     machine->pi_regs[6] = 0x0fu;
     machine->pi_regs[7] = 0x07u;
@@ -1103,12 +1107,24 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
                     field = 0;
                 current_half_line = field;
                 machine->vi_frame_count++;
+                for (unsigned line = 0; line < N64_VI_SCANLINE_COUNT; line++) {
+                    machine->vi_scanline_hstart[line] = machine->vi_regs[1];
+                    machine->vi_scanline_xscale[line] = machine->vi_regs[2];
+                }
                 /* Frame-context rotation belongs to the VI timing domain,
                  * not the frontend's CPU execution batch size. */
                 if (machine->rdp_backend)
                     n64_rdp_vulkan_begin_frame(machine->rdp_backend);
             }
             machine->vi_regs[4] = current_half_line;
+            if (current_half_line < N64_VI_SCANLINE_COUNT) {
+                uint32_t hstart = machine->vi_regs[1];
+                uint32_t xscale = machine->vi_regs[2];
+                for (unsigned line = current_half_line; line < N64_VI_SCANLINE_COUNT; line++) {
+                    machine->vi_scanline_hstart[line] = hstart;
+                    machine->vi_scanline_xscale[line] = xscale;
+                }
+            }
             if (current_half_line == (machine->vi_regs[3] & 0x3ffu))
                 n64_machine_raise_interrupt(machine, N64_MI_INTR_VI);
         }

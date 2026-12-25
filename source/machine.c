@@ -77,11 +77,18 @@ static void sp_mem_write8(N64Machine *m, uint32_t offset, uint8_t value)
 
 void n64_machine_rdp_flush(N64Machine *m)
 {
+    /* Command lengths are measured in 64-bit RDP words, not uint32_t words.
+     * Most commands occupy one pair; texture rectangles occupy two pairs,
+     * while triangle commands have opcode-dependent variable lengths. */
     static const uint8_t command_length[64] = {
-        1,1,1,1,1,1,1,1,4,6,12,14,12,14,20,22,
-        1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
-        1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,
-        1,1,2,2,2,2,1,1
+        1,1,1,1,1,1,1,1,
+        4,6,12,14,12,14,20,22,
+        1,1,1,1,1,1,1,1,
+        1,1,1,1,1,1,1,1,
+        1,1,1,1,2,2,1,1,
+        1,1,1,1,1,1,1,1,
+        1,1,1,1,1,1,1,1,
+        1,1,1,1,1,1,1,1
     };
     if (!m || !m->rdp_command_buffer || (m->dpc_regs[3] & 0x02u))
         return;

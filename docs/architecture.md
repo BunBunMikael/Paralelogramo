@@ -103,3 +103,13 @@ The machine models the SP PC register at `0x04080000` and records task submissio
 ## DPC command collection
 
 The machine models DPC START/END/CURRENT/STATUS, RDRAM versus XBUS source selection, start-valid tracking, partial-command retention, and the pinned RDP command-length table. Complete packets are collected from RDRAM or shared SP DMEM/IMEM and submitted to the `CommandProcessor`; SyncFull waits on its GPU timeline before MI DP is raised. The Vulkan path uses a statically linked NVK entry point with Volk function-pointer globals renamed to avoid symbol collisions. The Switch build/runtime has not yet been verified.
+
+
+## PIF bus timing
+
+CPU accesses to the 64-byte PIF RAM are charged through the shared machine
+timeline. A PIF read consumes 3,000 N64 system cycles and a PIF write consumes
+3,200 cycles. The charge is applied to both word and byte bus operations, so
+device DMA, VI, AI, PI, SI, and RSP events continue to advance while the CPU is
+waiting on the PIF bus. SI DMA transfers retain their own transfer timing and
+do not pay these CPU bus-access costs.

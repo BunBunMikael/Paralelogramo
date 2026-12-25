@@ -17,6 +17,8 @@
 #define N64_RI_BASE      0x04700000u
 #define N64_SI_BASE      0x04800000u
 #define N64_PIF_BASE     0x1fc007c0u
+#define N64_PIF_READ_CYCLES  3000u
+#define N64_PIF_WRITE_CYCLES 3200u
 #define N64_MI_VERSION_ID 0x01010101u
 
 static uint32_t physical_address(uint32_t address)
@@ -1154,6 +1156,7 @@ bool n64_bus_read32(N64Machine *machine, uint32_t address, uint32_t *value)
         return true;
     }
     if (in_range(physical, N64_PIF_BASE, N64_PIF_RAM_SIZE)) {
+        n64_machine_advance_cycles(machine, N64_PIF_READ_CYCLES);
         *value = load_be32(machine->pif_ram + (physical - N64_PIF_BASE));
         return true;
     }
@@ -1181,6 +1184,7 @@ bool n64_bus_read8(N64Machine *machine, uint32_t address, uint8_t *value)
         return true;
     }
     if (in_range(p, N64_PIF_BASE, N64_PIF_RAM_SIZE)) {
+        n64_machine_advance_cycles(machine, N64_PIF_READ_CYCLES);
         *value = machine->pif_ram[p - N64_PIF_BASE];
         return true;
     }
@@ -1236,6 +1240,7 @@ bool n64_bus_write32(N64Machine *machine, uint32_t address, uint32_t value)
         return true;
     }
     if (in_range(p, N64_PIF_BASE, N64_PIF_RAM_SIZE)) {
+        n64_machine_advance_cycles(machine, N64_PIF_WRITE_CYCLES);
         store_be32(machine->pif_ram + (p - N64_PIF_BASE), value);
         pif_parse_joybus(machine);
         return true;
@@ -1258,6 +1263,7 @@ bool n64_bus_write8(N64Machine *machine, uint32_t address, uint8_t value)
         return true;
     }
     if (in_range(p, N64_PIF_BASE, N64_PIF_RAM_SIZE)) {
+        n64_machine_advance_cycles(machine, N64_PIF_WRITE_CYCLES);
         machine->pif_ram[p - N64_PIF_BASE] = value;
         pif_parse_joybus(machine);
         return true;

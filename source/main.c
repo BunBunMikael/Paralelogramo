@@ -307,6 +307,9 @@ int main(int argc, char *argv[])
                         if (machine.rdp_backend) {
                             for (unsigned vi = 0; vi < 14u; vi++)
                                 n64_rdp_vulkan_set_vi_register(machine.rdp_backend, vi, machine.vi_regs[vi]);
+                            /* Establish the initial frame context; subsequent
+                             * rotations are driven by VI terminal-count timing. */
+                            n64_rdp_vulkan_begin_frame(machine.rdp_backend);
                         } else {
                             snprintf(message, sizeof(message), "NVK/ParaLLEl-RDP initialization failed; video output unavailable.");
                         }

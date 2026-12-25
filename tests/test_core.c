@@ -117,8 +117,45 @@ extern unsigned test_rdp_enqueue_calls;
 extern unsigned test_rdp_enqueued_words;
 extern unsigned test_rdp_last_enqueue_words;
 extern unsigned test_rdp_begin_frame_calls;
+extern unsigned test_rdp_sync_calls;
 extern void test_rdp_reset_counters(void);
 
+
+ 
+static void test_rdp_xbus_and_triangle_command_ingestion(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+    machine.rdp_backend = (void *)(uintptr_t)1u;
+
+    /* Triangle command 0x08 is four 64-bit words (eight uint32_t words). */
+    machine.rdram[0x200] = 0x08u;
+    test_rdp_reset_counters();
+    assert(n64_bus_write32(&machine, N64_DPC_BASE, 0x200u));
+    assert(n64_bus_write32(&machine, N64_DPC_BASE + 4u, 0x220u));
+    assert(test_rdp_enqueue_calls == 1u);
+    assert(test_rdp_last_enqueue_words == 8u);
+
+    /* XBUS mode sources the same command stream from SP DMEM. */
+    assert(n64_bus_write32(&machine, N64_SP_MEM_BASE, 0x37000000u));
+    assert(n64_bus_write32(&machine, N64_SP_MEM_BASE + 4u, 0u));
+    assert(n64_bus_write32(&machine, N64_DPC_BASE + 0x0cu, 2u));
+    test_rdp_reset_counters();
+    assert(n64_bus_write32(&machine, N64_DPC_BASE, 0u));
+    assert(n64_bus_write32(&machine, N64_DPC_BASE + 4u, 8u));
+    assert(test_rdp_enqueue_calls == 1u);
+    assert(test_rdp_last_enqueue_words == 2u);
+    assert(machine.rdp_commands_processed == 1u);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
 
 static void test_vi_frame_context_rotation(void)
 {
@@ -1231,6 +1268,8 @@ static void test_rdp_sync_full_command(void)
     assert(n64_machine_init(&machine, &rom));
 
     /* A one-word SyncFull command must complete and raise MI DP. */
+    machine.rdp_backend = (void *)(uintptr_t)1u;
+    test_rdp_reset_counters();
     machine.rdram[0] = 0x29u;
     machine.rdram[1] = 0;
     machine.rdram[2] = 0;
@@ -1239,6 +1278,8 @@ static void test_rdp_sync_full_command(void)
     assert(n64_bus_write32(&machine, 0x04100004u, 8u));
     assert(machine.mi_intr & N64_MI_INTR_DP);
     assert(machine.rdp_commands_processed == 1u);
+    assert(test_rdp_sync_calls == 1u);
+    assert(test_rdp_enqueue_calls == 1u);
     uint32_t current = 0;
     assert(n64_bus_read32(&machine, 0x04100008u, &current));
     assert(current == 8u);
@@ -1510,6 +1551,7 @@ int main(void)
     test_machine_bus_and_mi();
     test_rdp_command_lengths_and_large_display_lists();
     test_vi_frame_context_rotation();
+    test_rdp_xbus_and_triangle_command_ingestion();
     test_pi_cartridge_dma();
     test_sp_and_si_dma();
     test_vi_and_ai_timing();

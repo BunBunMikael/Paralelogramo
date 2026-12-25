@@ -224,6 +224,24 @@ static bool execute_cop1_arithmetic(N64Cpu *c, uint32_t ins)
 
     fpu_begin_instruction(c);
 
+    /* ABS, MOV, and NEG are bitwise FPR operations. Preserve NaN payloads,
+     * including signaling encodings, instead of converting through host FP. */
+    if ((fmt == 16u || fmt == 17u) &&
+        (fn == 0x05u || fn == 0x06u || fn == 0x07u)) {
+        if (fmt == 16u) {
+            uint32_t bits = fpr_read32(c, fs);
+            if (fn == 0x05u) bits &= 0x7fffffffu;
+            else if (fn == 0x07u) bits ^= 0x80000000u;
+            fpr_write32(c, fd, bits);
+        } else {
+            uint64_t bits = fpr_read64(c, fs);
+            if (fn == 0x05u) bits &= 0x7fffffffffffffffull;
+            else if (fn == 0x07u) bits ^= 0x8000000000000000ull;
+            fpr_write64(c, fd, bits);
+        }
+        return true;
+    }
+
     /* VR4300 conditional register moves (MOVF/MOVT/MOVZ/MOVN). */
     if ((fmt == 16u || fmt == 17u) &&
         (fn == 0x11u || fn == 0x12u || fn == 0x13u)) {

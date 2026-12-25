@@ -568,6 +568,8 @@ bool n64_cpu_boot_hle(N64Cpu *cpu,N64Machine *machine)
     if(!cpu||!machine||!machine->rom||!machine->rom->data||
        machine->rom->size<=0x1000u||machine->rdram_size<0x1000u)
         return false;
+    if(machine->cic_checksum_checked && !machine->cic_checksum_valid)
+        return false;
 
     uint32_t entry=((uint32_t)machine->rom->data[8]<<24)|
                    ((uint32_t)machine->rom->data[9]<<16)|

@@ -427,9 +427,13 @@ int main(int argc, char *argv[])
                         rom_unload(&rom);
                         snprintf(message, sizeof(message), "Could not allocate N64 base RDRAM.");
                     } else if (!n64_cpu_boot_hle(&cpu, &machine)) {
+                        bool checksum_mismatch = machine.cic_checksum_checked &&
+                                                 !machine.cic_checksum_valid;
                         n64_machine_destroy(&machine);
                         rom_unload(&rom);
-                        snprintf(message, sizeof(message), "Could not initialize the VR4300 HLE boot state.");
+                        snprintf(message, sizeof(message), checksum_mismatch
+                                 ? "Cartridge CIC checksum mismatch."
+                                 : "Could not initialize the VR4300 HLE boot state.");
                     } else {
                         machine.audio_backend = n64_audio_create();
                         machine.rdp_backend = n64_rdp_vulkan_create(machine.rdram, machine.rdram_size);

@@ -36,4 +36,5 @@ For recognized CIC-6101/6102/6103/6105/6106 families, machine initialization
 calculates the IPL3-specific cartridge checksum over the 1 MiB game-code
 window. Short ROM images are zero-padded for this calculation. The calculated
 CRC1/CRC2 values and header-match status are retained in machine state; this
-diagnostic does not prevent HLE handoff when a checksum differs.
+recognized CIC checksum mismatches prevent HLE handoff, matching the
+cartridge boot check; unknown CICs retain the fallback path without validation.

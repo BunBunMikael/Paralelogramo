@@ -132,7 +132,7 @@ static void present_rgba_frame(const uint8_t *rgba, unsigned source_width, unsig
     gfxWaitForVsync();
 }
 
-static void update_controller(N64Machine *machine, u64 buttons, PadState *pad)
+static void update_controller(N64Machine *machine, unsigned player, u64 buttons, PadState *pad)
 {
     uint16_t mapped = 0;
     if (buttons & HidNpadButton_A) mapped |= 0x8000u;
@@ -154,9 +154,11 @@ static void update_controller(N64Machine *machine, u64 buttons, PadState *pad)
     if (cstick.y < -12000) mapped |= 0x0004u;
     if (cstick.x < -12000) mapped |= 0x0002u;
     if (cstick.x > 12000) mapped |= 0x0001u;
-    machine->controller[0].buttons = mapped;
-    machine->controller[0].stick_x = (int8_t)(stick.x / 256);
-    machine->controller[0].stick_y = (int8_t)(stick.y / 256);
+    if (player >= 4u)
+        return;
+    machine->controller[player].buttons = mapped;
+    machine->controller[player].stick_x = (int8_t)(stick.x / 256);
+    machine->controller[player].stick_y = (int8_t)(stick.y / 256);
 }
 
 static void move_selection(Browser *browser, int direction)
@@ -182,10 +184,13 @@ int main(int argc, char *argv[])
 
     consoleInit(NULL);
     (void)n64_vulkan_probe(&vulkan_probe);
-    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    padConfigureInput(4, HidNpadStyleSet_NpadStandard);
 
-    PadState pad;
-    padInitializeDefault(&pad);
+    PadState pads[4];
+    padInitializeDefault(&pads[0]);
+    padInitialize(&pads[1], HidNpadIdType_No2, HidNpadStyleSet_NpadStandard);
+    padInitialize(&pads[2], HidNpadIdType_No3, HidNpadStyleSet_NpadStandard);
+    padInitialize(&pads[3], HidNpadIdType_No4, HidNpadStyleSet_NpadStandard);
 
     Result mount_result = fsdevMountSdmc();
     Browser browser;
@@ -217,11 +222,13 @@ int main(int argc, char *argv[])
         }
         message[0] = '\0';
 
-        padUpdate(&pad);
-        u64 buttons = padGetButtons(&pad);
-        u64 down = padGetButtonsDown(&pad);
+        for (unsigned player = 0; player < 4u; player++)
+            padUpdate(&pads[player]);
+        u64 buttons = padGetButtons(&pads[0]);
+        u64 down = padGetButtonsDown(&pads[0]);
         if (rom_loaded) {
-            update_controller(&machine, buttons, &pad);
+            for (unsigned player = 0; player < 4u; player++)
+                update_controller(&machine, player, padGetButtons(&pads[player]), &pads[player]);
             if (machine.audio_backend)
                 n64_audio_poll(machine.audio_backend);
             if (cpu_started) {

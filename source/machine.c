@@ -1241,8 +1241,19 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
             step = (uint32_t)machine->pi_dma.cycles_remaining;
         if (machine->si_dma.active && machine->si_dma.cycles_remaining < step)
             step = (uint32_t)machine->si_dma.cycles_remaining;
-        if (machine->sp_dma_count && machine->sp_dma_queue[machine->sp_dma_head].cycles_remaining < step)
-            step = (uint32_t)machine->sp_dma_queue[machine->sp_dma_head].cycles_remaining;
+        if (machine->sp_dma_count) {
+            const N64SpDma *dma = &machine->sp_dma_queue[machine->sp_dma_head];
+            if (dma->cycles_remaining < step)
+                step = (uint32_t)dma->cycles_remaining;
+
+            /* SP DMA moves one 64-bit block every two RDRAM cycles. Split the
+             * machine timeline at each block boundary so the RSP observes
+             * newly arrived IMEM/DMEM data at the correct point instead of
+             * running an entire scheduler slice against stale local memory. */
+            uint32_t until_sp_block = 2u - (dma->cycle_phase & 1u);
+            if (until_sp_block < step)
+                step = until_sp_block;
+        }
 
         machine->cycles += step;
         machine->vi_cycle_accumulator += step;

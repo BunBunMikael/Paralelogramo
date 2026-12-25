@@ -1160,30 +1160,85 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         { uint32_t physical=0; (void)translate_address(c,address,false,&physical); c->llbit=true; c->ll_address=physical; c->ll_version=(physical<m->rdram_size&&m->rdram_write_versions)?m->rdram_write_versions[physical/N64_RDRAM_RESERVATION_GRANULE]:0; }
         write_rt=true; break;
     }
-    case 0x1f: { /* SPECIAL3: EXT and INS bitfield operations. */
+    case 0x1f: { /* SPECIAL3: MIPS32/64 bitfield and byte-shuffle operations. */
         unsigned pos = SA(ins);
-        unsigned msb = RD(ins);
+        unsigned size_field = RD(ins);
         if (fn == 0x00u) { /* EXT rt, rs, pos, size */
-            unsigned size = msb + 1u;
+            unsigned size = size_field + 1u;
             if (pos + size > 32u) {
                 take_exception = true;
             } else {
                 uint32_t mask = size == 32u ? UINT32_MAX : ((1u << size) - 1u);
-                result = (a >> pos) & mask;
-                write_rt = true;
-            }
-        } else if (fn == 0x04u) { /* INS rt, rs, pos, size */
-            if (msb < pos) {
-                take_exception = true;
-            } else {
-                unsigned size = msb - pos + 1u;
-                uint32_t field_mask = size == 32u ? UINT32_MAX : ((1u << size) - 1u);
-                uint32_t shifted_mask = field_mask << pos;
-                result = ((uint32_t)b & ~shifted_mask) |
-                         (((uint32_t)a & field_mask) << pos);
+                result = (uint32_t)(a >> pos) & mask;
                 result = sx32((uint32_t)result);
                 write_rt = true;
             }
+        } else if (fn == 0x04u) { /* INS rt, rs, pos, msb */
+            if (size_field < pos) {
+                take_exception = true;
+            } else {
+                unsigned size = size_field - pos + 1u;
+                uint32_t field_mask = size == 32u ? UINT32_MAX : ((1u << size) - 1u);
+                uint32_t shifted_mask = field_mask << pos;
+                result = sx32(((uint32_t)b & ~shifted_mask) |
+                              (((uint32_t)a & field_mask) << pos));
+                write_rt = true;
+            }
+        } else if (fn == 0x03u) { /* DEXT rt, rs, pos, size */
+            unsigned size = size_field + 1u;
+            if (pos + size > 64u) {
+                take_exception = true;
+            } else {
+                uint64_t mask = size == 64u ? UINT64_MAX : ((1ull << size) - 1ull);
+                result = (a >> pos) & mask;
+                write_rt = true;
+            }
+        } else if (fn == 0x07u) { /* DINS rt, rs, pos, msb */
+            if (size_field < pos) {
+                take_exception = true;
+            } else {
+                unsigned size = size_field - pos + 1u;
+                uint64_t field_mask = size == 64u ? UINT64_MAX : ((1ull << size) - 1ull);
+                uint64_t shifted_mask = field_mask << pos;
+                result = (b & ~shifted_mask) | ((a & field_mask) << pos);
+                write_rt = true;
+            }
+        } else if (fn == 0x20u) { /* BSHFL: WSBH, SEB, SEH */
+            uint32_t value = (uint32_t)a;
+            switch (SA(ins)) {
+            case 0x02u: /* WSBH */
+                result = sx32(((value & 0x00ff00ffu) << 8) |
+                              ((value & 0xff00ff00u) >> 8));
+                write_rt = true;
+                break;
+            case 0x10u: /* SEB */
+                result = sx8((uint8_t)value);
+                write_rt = true;
+                break;
+            case 0x18u: /* SEH */
+                result = sx16((uint16_t)value);
+                write_rt = true;
+                break;
+            default:
+                take_exception = true;
+                break;
+            }
+        } else if (fn == 0x24u) { /* DSBH: swap bytes within each halfword. */
+            uint64_t value = a;
+            result = ((value & 0x00ff00ff00ff00ffull) << 8) |
+                     ((value & 0xff00ff00ff00ff00ull) >> 8);
+            write_rt = true;
+        } else if (fn == 0x25u) { /* DSHD: reverse bytes within each doubleword half. */
+            uint64_t value = a;
+            result = ((value & 0x00000000000000ffull) << 56) |
+                     ((value & 0x000000000000ff00ull) << 40) |
+                     ((value & 0x0000000000ff0000ull) << 24) |
+                     ((value & 0x00000000ff000000ull) << 8)  |
+                     ((value & 0x000000ff00000000ull) >> 8)  |
+                     ((value & 0x0000ff0000000000ull) >> 24) |
+                     ((value & 0x00ff000000000000ull) >> 40) |
+                     ((value & 0xff00000000000000ull) >> 56);
+            write_rt = true;
         } else {
             take_exception = true;
         }

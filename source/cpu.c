@@ -607,6 +607,31 @@ static int translate_address(N64Cpu *c,uint64_t address,bool write,uint32_t *phy
     return 0;
 }
 
+static void cpu_advance_clock_cycles(N64Cpu *c, N64Machine *m,
+                                       uint32_t cycles)
+{
+    if (!cycles)
+        return;
+    n64_machine_advance_cycles(m, cycles);
+    while (cycles--) {
+        c->count_cycle_remainder ^= 1u;
+        if (!c->count_cycle_remainder) {
+            c->cp0[CP0_COUNT] = (uint32_t)c->cp0[CP0_COUNT] + 1u;
+            if ((uint32_t)c->cp0[CP0_COUNT] ==
+                (uint32_t)c->cp0[CP0_COMPARE])
+                c->cp0[CP0_CAUSE] |= 1ull << 15;
+        }
+        if (n64_machine_cpu_interrupt_pending(m))
+            c->cp0[CP0_CAUSE] |= 1ull << 10;
+        else
+            c->cp0[CP0_CAUSE] &= ~(1ull << 10);
+
+        uint64_t wired = c->cp0[CP0_WIRED] & 31u;
+        uint64_t random = c->cp0[CP0_RANDOM] & 31u;
+        c->cp0[CP0_RANDOM] = (random <= wired) ? 31u : random - 1u;
+    }
+}
+
 static bool read_mem(N64Cpu *c,N64Machine *m,uint64_t a,unsigned size,uint64_t *v,unsigned *fault)
 {
     uint32_t p;
@@ -620,7 +645,7 @@ static bool read_mem(N64Cpu *c,N64Machine *m,uint64_t a,unsigned size,uint64_t *
         size_t offset = (size_t)(p - N64_CART_ROM_BASE);
         if (offset < m->rom->size && size <= m->rom->size - offset) {
             uint32_t wait = n64_machine_pi_cpu_read_cycles(m, p, size);
-            if (wait) n64_machine_advance_cycles(m, wait);
+            if (wait) cpu_advance_clock_cycles(c, m, wait);
         }
     }
     if(size==1){uint8_t x;if(!n64_bus_read8(m,p,&x)){*fault=7;return false;}*v=x;return true;}
@@ -737,21 +762,7 @@ bool n64_cpu_boot_hle(N64Cpu *cpu,N64Machine *machine)
 
 static void cpu_advance_clock(N64Cpu *c, N64Machine *m)
 {
-    n64_machine_advance_cycles(m, 1u);
-    c->count_cycle_remainder ^= 1u;
-    if (!c->count_cycle_remainder) {
-        c->cp0[CP0_COUNT] = (uint32_t)c->cp0[CP0_COUNT] + 1u;
-        if ((uint32_t)c->cp0[CP0_COUNT] == (uint32_t)c->cp0[CP0_COMPARE])
-            c->cp0[CP0_CAUSE] |= 1ull << 15;
-    }
-    if (n64_machine_cpu_interrupt_pending(m))
-        c->cp0[CP0_CAUSE] |= 1ull << 10;
-    else
-        c->cp0[CP0_CAUSE] &= ~(1ull << 10);
-
-    uint64_t wired = c->cp0[CP0_WIRED] & 31u;
-    uint64_t random = c->cp0[CP0_RANDOM] & 31u;
-    c->cp0[CP0_RANDOM] = (random <= wired) ? 31u : random - 1u;
+    cpu_advance_clock_cycles(c, m, 1u);
 }
 
 bool n64_cpu_step(N64Cpu *c, N64Machine *m)

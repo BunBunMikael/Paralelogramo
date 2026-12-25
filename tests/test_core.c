@@ -112,6 +112,62 @@ static void test_machine_bus_and_mi(void)
     unlink(path);
 }
 
+
+extern unsigned test_rdp_enqueue_calls;
+extern unsigned test_rdp_enqueued_words;
+extern unsigned test_rdp_last_enqueue_words;
+extern void test_rdp_reset_counters(void);
+
+static void test_rdp_command_lengths_and_large_display_lists(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+    machine.rdp_backend = (void *)(uintptr_t)1u;
+
+    /* SET_TILE is one 64-bit word; TEX_RECT is two; SET_FOG_COLOR is one. */
+    assert(n64_bus_write32(&machine, 0x100u, 0x32000000u));
+    assert(n64_bus_write32(&machine, 0x104u, 0u));
+    assert(n64_bus_write32(&machine, 0x108u, 0x24000000u));
+    assert(n64_bus_write32(&machine, 0x10cu, 0u));
+    assert(n64_bus_write32(&machine, 0x110u, 0u));
+    assert(n64_bus_write32(&machine, 0x114u, 0u));
+    assert(n64_bus_write32(&machine, 0x118u, 0x37000000u));
+    assert(n64_bus_write32(&machine, 0x11cu, 0u));
+
+    test_rdp_reset_counters();
+    assert(n64_bus_write32(&machine, N64_DPC_BASE, 0x100u));
+    assert(n64_bus_write32(&machine, N64_DPC_BASE + 4u, 0x120u));
+    assert(test_rdp_enqueue_calls == 3u);
+    assert(test_rdp_enqueued_words == 8u);
+    assert(test_rdp_last_enqueue_words == 2u);
+    assert(machine.rdp_commands_processed == 3u);
+
+    /* More than the fixed queue capacity must be streamed, not stalled. */
+    const uint32_t command_count = 0x8001u;
+    const uint32_t list_start = 0x1000u;
+    for (uint32_t i = 0; i < command_count; i++) {
+        assert(n64_bus_write32(&machine, list_start + i * 8u, 0x37000000u));
+        assert(n64_bus_write32(&machine, list_start + i * 8u + 4u, 0u));
+    }
+    test_rdp_reset_counters();
+    assert(n64_bus_write32(&machine, N64_DPC_BASE, list_start));
+    assert(n64_bus_write32(&machine, N64_DPC_BASE + 4u,
+                           list_start + command_count * 8u));
+    assert(test_rdp_enqueue_calls == command_count);
+    assert(test_rdp_enqueued_words == command_count * 2u);
+    assert(machine.rdp_queue_size == 0u);
+    assert(machine.dpc_regs[2] == list_start + command_count * 8u);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_pi_cartridge_dma(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -1421,6 +1477,7 @@ int main(void)
 {
     test_rom_byte_orders();
     test_machine_bus_and_mi();
+    test_rdp_command_lengths_and_large_display_lists();
     test_pi_cartridge_dma();
     test_sp_and_si_dma();
     test_vi_and_ai_timing();

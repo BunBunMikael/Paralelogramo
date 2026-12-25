@@ -27,3 +27,13 @@ The first NRO intended for actual game testing is a functional integration miles
 Implemented foundations: SD browser, ROM loader and byte-order normalization, base 4 MiB RDRAM, cartridge reads, preliminary MI/SP/DP/VI/AI/PI/SI register/DMA models, DPC command collection with partial packet retention and SyncFull interrupts, and initial RI/RDRAM register access, partial VR4300 integer interpreter with initial 32-entry TLB translation and CP0 TLB operations, branch-delay-aware BD/EPC exception entry, FR-aware COP1 transfers plus initial arithmetic/conversions/comparisons, HLE boot bypass with common IPL3 CIC identification and CIC-6105 PIF challenge handling, basic Joybus controller status/read with separate parse/execute phases and Switch controller mapping, and initial ParaLLEl-RSP vector/memory integration with a scalar execution loop, shared SP memories, DMA, task submission, and interrupt completion.
 
 Not yet a validated functional emulator: the HLE bypass does not execute or validate the original PIF ROM/IPL3 sequence; CPU/TLB/FPU/cache behavior remains incomplete, including precise FPU exceptions and full CP0/cache semantics; ParaLLEl-RSP still needs conformance/timing validation; ParaLLEl-RDP/NVK and VI scanout are wired in source but not build- or hardware-validated; AI DMA PCM output and resampling are wired in source but not build- or hardware-validated. The first test build is therefore not ready.
+
+
+### Shared VR4300/RSP execution timeline
+
+SP task execution is driven by the machine cycle scheduler at the RSP's
+two-thirds CPU clock ratio. SP_STATUS task submission is therefore consumed
+during normal emulation time, with fractional clock phase retained between
+scheduler slices. The frontend no longer needs to be the mechanism that
+advances RSP work. A host regression case covers task submission and BREAK
+completion through the shared timeline.

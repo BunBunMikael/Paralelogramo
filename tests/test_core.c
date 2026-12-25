@@ -1483,6 +1483,30 @@ static void test_rdp_sync_full_command(void)
     unlink(path);
 }
 
+static void test_rsp_shared_machine_clock(void)
+{
+    N64Machine machine = {0};
+    RomImage rom = {0};
+    uint8_t rom_data[0x2000] = {0};
+    rom.data = rom_data;
+    rom.size = sizeof(rom_data);
+    assert(n64_machine_init(&machine, &rom));
+    n64_rsp_reset();
+
+    /* A minimal RSP task: BREAK at the initial PC. Starting the SP through
+     * SP_STATUS schedules it; advancing the machine clock executes it. */
+    machine.sp_mem[0] = 0x0000000du;
+    machine.sp_regs[4] = 1u;
+    assert(n64_bus_write32(&machine, 0x04040010u, 1u));
+    assert(machine.sp_task_pending);
+    n64_machine_advance_cycles(&machine, 3u);
+    assert(!machine.sp_task_pending);
+    assert(machine.sp_regs[4] & 1u);
+    assert(machine.sp_regs[4] & 2u);
+    n64_rsp_reset();
+    n64_machine_destroy(&machine);
+}
+
 static void test_sp_task_control_registers(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -1774,6 +1798,7 @@ int main(void)
     test_vr4300_tlb_translation();
     test_vr4300_unaligned_word_access();
     test_ri_registers();
+    test_rsp_shared_machine_clock();
     test_sp_task_control_registers();
     test_sp_dma_invalidates_ll_reservation();
     test_sp_dma_wraps_local_memory_bank();

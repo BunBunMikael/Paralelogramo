@@ -1,6 +1,7 @@
 #include "machine.h"
 #include "rdp_vulkan.h"
 #include "audio.h"
+#include "rsp.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -1058,6 +1059,15 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
 
         machine->cycles += step;
         machine->vi_cycle_accumulator += step;
+
+        /* The RSP runs at two thirds of the VR4300 clock. Keep its fractional
+         * clock phase across scheduler slices and execute tasks on the shared
+         * machine timeline, rather than waiting for the frontend to poll it. */
+        machine->rsp_cycle_remainder += step * 2u;
+        uint32_t rsp_budget = machine->rsp_cycle_remainder / 3u;
+        machine->rsp_cycle_remainder %= 3u;
+        if (rsp_budget || machine->sp_task_pending)
+            n64_rsp_run_pending(machine, rsp_budget);
         cycles -= step;
 
         if (machine->pi_dma.active) {

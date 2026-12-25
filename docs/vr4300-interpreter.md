@@ -4,6 +4,8 @@
 
 This is deliberately an initial CPU execution layer, not a claim of VR4300 completeness. The interpreter now has a 32-entry paired-page TLB, ASID/global matching, valid/dirty checks, direct KSEG0/KSEG1 mapping, TLBR/TLBWI/TLBWR/TLBP, Count/Compare timing, 64-bit branch and trap predicates, LDL/LDR/SDL/SDR, and LL/SC reservation versioning for CPU stores and RCP DMA writes. Remaining CPU work includes cache semantics, precise FPU exception flags, full CP0 edge cases, and broader instruction conformance. COP1 includes single/double arithmetic, square root, sign operations, rounding/conversion to integer formats, and condition-code comparisons; single-precision arithmetic now stays in the single-precision path to avoid double-rounding. The reset vector still requires the PIF/boot-ROM or equivalent validated HLE boot path before a cartridge can start. The frontend invokes the HLE boot path and runs the interpreter after a ROM is loaded. RSP scheduling, RDP/NVK command execution, AI audio output, and VI half-line timing are connected in source but not yet build- or hardware-validated.
 
+The COP1X execution path now includes fused MADD/MSUB/NMADD/NMSUB single- and double-precision operations and treats PREFX as a non-faulting prefetch hint. A directed host regression covers fused single/double arithmetic and PREFX decode.
+
 The implementation is a native C adaptation, not a wholesale import of ares's framework-dependent CPU classes. It must be validated against a MIPS/VR4300 instruction test suite before it is used as the basis for game boot.
 
 

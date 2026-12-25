@@ -808,20 +808,66 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     case 0x0d: result=a|UIMM(ins); write_rt=true; break;
     case 0x0e: result=a^UIMM(ins); write_rt=true; break;
     case 0x0f: result=sx32((uint32_t)UIMM(ins)<<16); write_rt=true; break;
-    case 0x13: { /* COP1X indexed floating-point memory operations. */
-        uint64_t indexed_address = a + b;
+    case 0x13: {
         unsigned cop1x_fn = fn;
+        unsigned fr = rs, ft = rt, fs = rd, fd = sa;
+        if (cop1x_fn == 0x0fu) {
+            /* PREFX is a cache/prefetch hint and has no visible architectural result. */
+            break;
+        }
+        if (cop1x_fn == 0x20u || cop1x_fn == 0x21u ||
+            cop1x_fn == 0x28u || cop1x_fn == 0x29u ||
+            cop1x_fn == 0x30u || cop1x_fn == 0x31u ||
+            cop1x_fn == 0x38u || cop1x_fn == 0x39u) {
+            bool is_double = (cop1x_fn & 1u) != 0;
+            unsigned operation = cop1x_fn & 0x38u;
+            long double lhs = is_double ? (long double)fpr_read_double(c, fr) : (long double)fpr_read_float(c, fr);
+            long double rhs = is_double ? (long double)fpr_read_double(c, ft) : (long double)fpr_read_float(c, ft);
+            long double addend = is_double ? (long double)fpr_read_double(c, fs) : (long double)fpr_read_float(c, fs);
+            long double fused = fmal(lhs, rhs,
+                operation == 0x28u || operation == 0x38u ? -addend : addend);
+            if (operation == 0x30u || operation == 0x38u)
+                fused = -fused;
+            unsigned exceptions = 0;
+            if (isnan(fused) && !isnan(lhs) && !isnan(rhs) && !isnan(addend))
+                exceptions |= FPU_EX_INVALID;
+            if (isfinite(lhs) && isfinite(rhs) && isfinite(addend)) {
+                if (is_double) {
+                    double rounded = fpu_round_double(c, fused);
+                    if (fabsl(fused) > DBL_MAX)
+                        exceptions |= FPU_EX_OVERFLOW | FPU_EX_INEXACT;
+                    else if ((long double)rounded != fused) {
+                        exceptions |= FPU_EX_INEXACT;
+                        if (fused != 0.0L && fabsl(fused) < DBL_MIN)
+                            exceptions |= FPU_EX_UNDERFLOW;
+                    }
+                } else {
+                    float rounded = fpu_round_single(c, fused);
+                    if (fabsl(fused) > FLT_MAX)
+                        exceptions |= FPU_EX_OVERFLOW | FPU_EX_INEXACT;
+                    else if ((long double)rounded != fused) {
+                        exceptions |= FPU_EX_INEXACT;
+                        if (fused != 0.0L && fabsl(fused) < FLT_MIN)
+                            exceptions |= FPU_EX_UNDERFLOW;
+                    }
+                }
+            }
+            if (fpu_raise(c, exceptions))
+                break;
+            if (is_double) fpr_write_double(c, fd, fpu_round_double(c, fused));
+            else fpr_write_float(c, fd, fpu_round_single(c, fused));
+            break;
+        }
+        if (cop1x_fn != 0x00u && cop1x_fn != 0x01u && cop1x_fn != 0x05u &&
+            cop1x_fn != 0x08u && cop1x_fn != 0x09u && cop1x_fn != 0x0du) {
+            take_exception = true;
+            break;
+        }
         unsigned fpr_index = rd;
         unsigned access_size = (cop1x_fn == 0x00u || cop1x_fn == 0x08u) ? 4u : 8u;
         bool load = cop1x_fn == 0x00u || cop1x_fn == 0x01u || cop1x_fn == 0x05u;
         bool unaligned = cop1x_fn == 0x05u || cop1x_fn == 0x0du;
-        bool supported = load
-            ? (cop1x_fn == 0x00u || cop1x_fn == 0x01u || cop1x_fn == 0x05u)
-            : (cop1x_fn == 0x08u || cop1x_fn == 0x09u || cop1x_fn == 0x0du);
-        if (!supported) {
-            take_exception = true;
-            break;
-        }
+        uint64_t indexed_address = a + b;
         if (!unaligned && (indexed_address & (access_size - 1u))) {
             take_exception = true;
             exc = load ? 4u : 5u;
@@ -835,41 +881,29 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
                     uint64_t part = 0;
                     unsigned fault = 4u;
                     if (!read_mem(c, m, indexed_address + byte, 1u, &part, &fault)) {
-                        take_exception = true;
-                        exc = fault;
-                        bad = indexed_address;
-                        break;
+                        take_exception = true; exc = fault; bad = indexed_address; break;
                     }
                     loaded = (loaded << 8) | (uint8_t)part;
                 }
             } else if (!read_mem(c, m, indexed_address, access_size, &loaded, &exc)) {
-                take_exception = true;
-                bad = indexed_address;
+                take_exception = true; bad = indexed_address;
             }
             if (!take_exception) {
-                if (access_size == 4u)
-                    fpr_write32(c, fpr_index, (uint32_t)loaded);
-                else
-                    fpr_write64(c, fpr_index, loaded);
+                if (access_size == 4u) fpr_write32(c, fpr_index, (uint32_t)loaded);
+                else fpr_write64(c, fpr_index, loaded);
             }
         } else {
-            uint64_t stored = access_size == 4u
-                ? fpr_read32(c, fpr_index) : fpr_read64(c, fpr_index);
+            uint64_t stored = access_size == 4u ? fpr_read32(c, fpr_index) : fpr_read64(c, fpr_index);
             if (unaligned) {
                 for (unsigned byte = 0; byte < 8u; byte++) {
-                    unsigned shift = 56u - byte * 8u;
                     unsigned fault = 5u;
                     if (!write_mem(c, m, indexed_address + byte, 1u,
-                                   (stored >> shift) & 0xffu, &fault)) {
-                        take_exception = true;
-                        exc = fault;
-                        bad = indexed_address;
-                        break;
+                                   (stored >> (56u - byte * 8u)) & 0xffu, &fault)) {
+                        take_exception = true; exc = fault; bad = indexed_address; break;
                     }
                 }
             } else if (!write_mem(c, m, indexed_address, access_size, stored, &exc)) {
-                take_exception = true;
-                bad = indexed_address;
+                take_exception = true; bad = indexed_address;
             }
         }
         break;

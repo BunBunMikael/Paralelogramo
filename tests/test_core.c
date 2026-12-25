@@ -1227,6 +1227,51 @@ static void test_vr4300_delay_slot_exception(void)
     unlink(path);
 }
 
+static void test_vr4300_kernel_segments_obey_privilege_mode(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+    assert(n64_bus_write32(&machine, 0x200u, 0xdecafbadU));
+
+    const uint32_t program[] = {
+        enc_i(0x23, 8, 10, 0) /* lw t2, 0(t0) */
+    };
+    assert(n64_bus_write32(&machine, 0x100u, program[0]));
+
+    N64Cpu cpu;
+    n64_cpu_reset(&cpu);
+    cpu.tlb[0].entry_hi = 0x00400000u;
+    cpu.tlb[0].entry_lo0 = 0x47u; /* PFN 1, global, valid, dirty. */
+    cpu.tlb[0].entry_lo1 = 0x47u;
+    cpu.pc = 0x00400100u;
+    cpu.next_pc = cpu.pc + 4u;
+    cpu.gpr[8] = 0xffffffff80000200ull;
+    cpu.cp0[12] = 2u << 3; /* User mode. */
+    n64_cpu_run(&cpu, &machine, 1u);
+    assert(((cpu.cp0[13] >> 2) & 31u) == 4u); /* Address error on KSEG0 access. */
+    assert(cpu.cp0[8] == 0xffffffff80000200ull);
+
+    n64_cpu_reset(&cpu);
+    cpu.tlb[0].entry_hi = 0x00400000u;
+    cpu.tlb[0].entry_lo0 = 0x47u;
+    cpu.tlb[0].entry_lo1 = 0x47u;
+    cpu.pc = 0x00400100u;
+    cpu.next_pc = cpu.pc + 4u;
+    cpu.gpr[8] = 0xffffffff80000200ull;
+    cpu.cp0[12] = (2u << 3) | 2u; /* EXL forces kernel privilege. */
+    n64_cpu_run(&cpu, &machine, 1u);
+    assert(cpu.gpr[10] == 0xdecafbadU);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_vr4300_tlb_translation(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -1924,6 +1969,7 @@ int main(void)
     test_vr4300_fpu_divide_by_zero_exception();
     test_vr4300_cp0_transfer_and_timer();
     test_vr4300_regimm_delay_slot_and_likely();
+    test_vr4300_kernel_segments_obey_privilege_mode();
     test_vr4300_tlb_translation();
     test_vr4300_unaligned_word_access();
     test_ri_registers();

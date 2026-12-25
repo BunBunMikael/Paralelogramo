@@ -513,12 +513,32 @@ void n64_cpu_reset(N64Cpu *cpu)
     cpu->cp0[CP0_RANDOM] = 31u;
 }
 
-static int translate_address(N64Cpu *c, uint64_t address, bool write, uint32_t *physical)
+static unsigned cpu_privilege_level(const N64Cpu *c)
+{
+    uint64_t status = c->cp0[CP0_STATUS];
+    if (status & 0x6u)
+        return 0u;
+    return (unsigned)((status >> 3) & 3u);
+}
+
+static int translate_address(N64Cpu *c,uint64_t address,bool write,uint32_t *physical)
 {
     uint32_t v=(uint32_t)address, segment=v>>29;
+    unsigned privilege=cpu_privilege_level(c);
+
+    /* KSEG0/KSEG1 are direct-mapped physical windows reserved to kernel mode. */
     if ((address>>32)==0xffffffffu && (segment==4u || segment==5u)) {
-        *physical=v&0x1fffffffu; return 1;
+        if (privilege!=0u)
+            return -3;
+        *physical=v&0x1fffffffu;
+        return 1;
     }
+
+    /* KSEG2/KSEG3 are mapped segments; user mode cannot address them. */
+    if ((address>>32)==0xffffffffu && (segment==6u || segment==7u) &&
+        privilege>=2u)
+        return -3;
+
     uint8_t asid=(uint8_t)c->cp0[CP0_ENTRYHI];
     for(unsigned i=0;i<32;i++) {
         const N64TlbEntry *e=&c->tlb[i];

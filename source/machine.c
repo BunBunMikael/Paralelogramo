@@ -749,14 +749,17 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
     if (in_range(address, N64_VI_BASE, 0x38u)) {
         unsigned index = (address - N64_VI_BASE) >> 2;
         if (index == 4u) {
+            /* VI_CURRENT is read-only. The scanline/field timing engine owns
+             * this register; software writes only acknowledge the VI IRQ. */
             n64_machine_clear_interrupt(m, N64_MI_INTR_VI);
+            return true;
         } else if (index == 3u) {
             m->vi_regs[index] = value & 0x3ffu;
         } else {
             m->vi_regs[index] = value;
         }
         if (m->rdp_backend)
-            n64_rdp_vulkan_set_vi_register(m->rdp_backend, index, value);
+            n64_rdp_vulkan_set_vi_register(m->rdp_backend, index, m->vi_regs[index]);
         return true;
     }
 

@@ -46,6 +46,15 @@ typedef struct {
 } N64ControllerState;
 
 typedef struct {
+    uint32_t dram_address;
+    uint32_t cart_address;
+    uint32_t length;
+    uint64_t cycles_remaining;
+    bool active;
+    bool cart_to_rdram;
+} N64PiDma;
+
+typedef struct {
     uint32_t address;
     uint32_t length;
     uint64_t cycles_remaining;
@@ -86,6 +95,7 @@ typedef struct {
     uint32_t vi_regs[14];
     uint32_t ai_regs[6];
     uint32_t pi_regs[13];
+    N64PiDma pi_dma;
     uint32_t si_regs[8];
     uint32_t ri_regs[8];
     bool ri_current_loaded;

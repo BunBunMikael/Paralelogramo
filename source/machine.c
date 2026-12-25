@@ -486,6 +486,65 @@ static void ai_complete_head(N64Machine *m)
         m->ai_regs[1] = 0;
 }
 
+static uint64_t pi_dma_duration(const N64Machine *m, uint32_t dram,
+                                   uint32_t cart, uint32_t length)
+{
+    unsigned base = cart >= N64_CART_ROM_BASE ? 5u : 9u;
+    uint32_t latency = m->pi_regs[base] & 0xffu;
+    uint32_t pulse = m->pi_regs[base + 1u] & 0xffu;
+    uint32_t page_size = m->pi_regs[base + 2u] & 0x0fu;
+    uint32_t release = m->pi_regs[base + 3u] & 0x3fu;
+    uint32_t page_bytes = 1u << (page_size + 2u);
+    uint64_t first_offset = dram & (page_bytes - 1u);
+    uint64_t pages = (first_offset + length + page_bytes - 1u) / page_bytes;
+    uint64_t halfwords = ((uint64_t)length + 1u) / 2u;
+    uint64_t cycles = halfwords * ((uint64_t)latency + pulse + 2u) +
+                      pages * ((uint64_t)release + 1u);
+    return cycles ? cycles : 1u;
+}
+
+static bool pi_begin_dma(N64Machine *m, bool cart_to_rdram, uint32_t length_reg)
+{
+    if (m->pi_dma.active) {
+        m->pi_regs[4] |= 0x04u; /* DMA error while the PI is occupied. */
+        return false;
+    }
+
+    N64PiDma *dma = &m->pi_dma;
+    dma->dram_address = m->pi_regs[0] & 0x00fffff8u;
+    dma->cart_address = m->pi_regs[1] & 0xfffffffeu;
+    dma->length = (length_reg & 0x00ffffffu) + 1u;
+    dma->cart_to_rdram = cart_to_rdram;
+    dma->cycles_remaining = pi_dma_duration(
+        m, dma->dram_address, dma->cart_address, dma->length);
+    dma->active = true;
+    m->pi_regs[4] &= ~(0x0cu);
+    m->pi_regs[4] |= 0x01u; /* DMA_BUSY */
+    return true;
+}
+
+static void pi_complete_dma(N64Machine *m)
+{
+    N64PiDma *dma = &m->pi_dma;
+    if (!dma->active)
+        return;
+
+    bool ok = dma->cart_to_rdram &&
+              rdram_copy_from_cart(m, dma->dram_address,
+                                   dma->cart_address, dma->length);
+    if (!ok) {
+        m->pi_regs[4] |= 0x04u; /* PI_ERROR */
+    } else {
+        m->pi_regs[0] = (dma->dram_address + dma->length) & 0x00ffffffu;
+        m->pi_regs[1] = dma->cart_address + dma->length;
+        m->pi_regs[4] |= 0x08u; /* PI interrupt latch */
+        n64_machine_raise_interrupt(m, N64_MI_INTR_PI);
+    }
+    dma->active = false;
+    dma->cycles_remaining = 0;
+    m->pi_regs[4] &= ~0x03u; /* DMA_BUSY and IO_BUSY */
+}
+
 static bool ri_active(const N64Machine *m)
 {
     return m->ri_current_loaded && m->ri_regs[3] == 0x14u;
@@ -777,21 +836,18 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
         unsigned index = (address - N64_PI_BASE) >> 2;
         if (index == 0) { m->pi_regs[0] = value & 0x00fffff8u; return true; }
         if (index == 1) { m->pi_regs[1] = value; return true; }
-        if (index == 2 || index == 3) {
-            uint32_t dram = m->pi_regs[0];
-            uint32_t cart = m->pi_regs[1];
-            size_t length = (size_t)(value & 0x00ffffffu) + 1u;
-            bool ok = index == 2
-                ? rdram_copy_from_cart(m, dram, cart, length)
-                : rdram_copy_to_cart(m, dram, cart, length);
-            m->pi_regs[4] &= ~0x03u;
-            if (ok) n64_machine_raise_interrupt(m, N64_MI_INTR_PI);
-            else m->pi_regs[4] |= 0x02u; /* PI error */
-            return ok;
-        }
+        if (index == 2 || index == 3)
+            return pi_begin_dma(m, index == 2, value);
         if (index == 4) {
-            if (value & 0x01u) m->pi_regs[4] = 0;
-            if (value & 0x02u) n64_machine_clear_interrupt(m, N64_MI_INTR_PI);
+            if (value & 0x01u) {
+                m->pi_dma.active = false;
+                m->pi_dma.cycles_remaining = 0;
+                m->pi_regs[4] &= ~0x07u;
+            }
+            if (value & 0x02u) {
+                m->pi_regs[4] &= ~0x08u;
+                n64_machine_clear_interrupt(m, N64_MI_INTR_PI);
+            }
             return true;
         }
         if (index >= 5) { m->pi_regs[index] = value; return true; }
@@ -949,10 +1005,21 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
             if (ai_remaining < step)
                 step = (uint32_t)ai_remaining;
         }
+        if (machine->pi_dma.active && machine->pi_dma.cycles_remaining < step)
+            step = (uint32_t)machine->pi_dma.cycles_remaining;
 
         machine->cycles += step;
         machine->vi_cycle_accumulator += step;
         cycles -= step;
+
+        if (machine->pi_dma.active) {
+            if (machine->pi_dma.cycles_remaining <= step) {
+                machine->pi_dma.cycles_remaining = 0;
+                pi_complete_dma(machine);
+            } else {
+                machine->pi_dma.cycles_remaining -= step;
+            }
+        }
 
         if (machine->ai_dma_count) {
             N64AiDma *dma = &machine->ai_dma[machine->ai_dma_head];

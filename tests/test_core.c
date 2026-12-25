@@ -250,9 +250,25 @@ static void test_pi_cartridge_dma(void)
     N64Machine machine = {0};
     assert(n64_machine_init(&machine, &rom));
 
+    /* Program a zero-wait-state PI domain and submit a timed 16-byte ROM DMA. */
+    assert(n64_bus_write32(&machine, 0x04600014u, 0u));
+    assert(n64_bus_write32(&machine, 0x04600018u, 0u));
+    assert(n64_bus_write32(&machine, 0x0460001cu, 0u));
+    assert(n64_bus_write32(&machine, 0x04600020u, 0u));
     assert(n64_bus_write32(&machine, 0x04600000u, 0x100u));
     assert(n64_bus_write32(&machine, 0x04600004u, N64_CART_ROM_BASE));
     assert(n64_bus_write32(&machine, 0x04600008u, 15u));
+    assert(machine.pi_dma.active);
+    assert((machine.pi_regs[4] & 1u) != 0);
+    n64_machine_advance_cycles(&machine, 19u);
+    assert(machine.pi_dma.active);
+    assert(n64_bus_read32(&machine, 0x100u, &(uint32_t){0u}));
+    uint32_t before_dma = 0xffffffffu;
+    assert(n64_bus_read32(&machine, 0x100u, &before_dma));
+    assert(before_dma == 0u);
+    n64_machine_advance_cycles(&machine, 1u);
+    assert(!machine.pi_dma.active);
+    assert((machine.pi_regs[4] & 1u) == 0);
     for (unsigned i = 0; i < 4; i++) {
         uint32_t word = 0;
         assert(n64_bus_read32(&machine, 0x100u + i * 4u, &word));
@@ -262,6 +278,7 @@ static void test_pi_cartridge_dma(void)
                         bytes[i * 4 + 3]));
     }
     assert(machine.mi_intr & N64_MI_INTR_PI);
+    assert(machine.pi_regs[4] & 0x08u);
     assert(n64_bus_write32(&machine, 0x04600010u, 2u));
     assert(!(machine.mi_intr & N64_MI_INTR_PI));
 

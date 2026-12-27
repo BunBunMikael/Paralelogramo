@@ -90,6 +90,7 @@ static bool execute_one(N64Machine *machine)
     bool write_rt = false;
     bool write_rd = false;
     bool branch = false;
+    bool branch_instruction = false;
     uint32_t branch_target = 0;
 
     if ((instruction >> 25) == 0x25u) {
@@ -109,8 +110,8 @@ static bool execute_one(N64Machine *machine)
             case 0x04: result = b << (a & 31u); write_rd = true; break;
             case 0x06: result = b >> (a & 31u); write_rd = true; break;
             case 0x07: result = (uint32_t)((int32_t)b >> (a & 31u)); write_rd = true; break;
-            case 0x08: branch = true; branch_target = a & 0x0ffcu; break;
-            case 0x09: result = (pc + 8u) & 0x0ffcu; write_rd = true; branch = true; branch_target = a & 0x0ffcu; break;
+            case 0x08: branch = true; branch_instruction = true; branch_target = a & 0x0ffcu; break;
+            case 0x09: result = (pc + 8u) & 0x0ffcu; write_rd = true; branch = true; branch_instruction = true; branch_target = a & 0x0ffcu; break;
             case 0x0d:
                 machine->sp_regs[4] |= 0x03u;
                 if (machine->sp_regs[4] & 0x40u)
@@ -166,13 +167,15 @@ static bool execute_one(N64Machine *machine)
             break;
         case 0x01:
             switch (rt) {
-            case 0x00: branch = (int32_t)a < 0; break;
-            case 0x01: branch = (int32_t)a >= 0; break;
-            case 0x10: branch = (int32_t)a < 0; result = (pc + 8u) & 0x0ffcu; write_rd = true; rd = 31; break;
-            case 0x11: branch = (int32_t)a >= 0; result = (pc + 8u) & 0x0ffcu; write_rd = true; rd = 31; break;
+            case 0x00: branch = (int32_t)a < 0; branch_instruction = true; break;
+            case 0x01: branch = (int32_t)a >= 0; branch_instruction = true; break;
+            case 0x10: branch = (int32_t)a < 0; branch_instruction = true; result = (pc + 8u) & 0x0ffcu; write_rd = true; rd = 31; break;
+            case 0x11: branch = (int32_t)a >= 0; branch_instruction = true; result = (pc + 8u) & 0x0ffcu; write_rd = true; rd = 31; break;
             default: break;
             }
-            if (branch) branch_target = (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu;
+            if (branch_instruction)
+                branch_target = branch ? (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu
+                                       : (pc + 8u) & 0x0ffcu;
             break;
         case 0x02: branch = true; branch_target = (instruction & 0x03ffffffu) << 2 & 0x0ffcu; break;
         case 0x03: result = (pc + 8u) & 0x0ffcu; write_rt = true; rt = 31; branch = true; branch_target = (instruction & 0x03ffffffu) << 2 & 0x0ffcu; break;
@@ -264,7 +267,7 @@ static bool execute_one(N64Machine *machine)
     if (had_delay) {
         rsp_state.pc = delayed_target;
         rsp_state.has_delay_slot = 0;
-    } else if (branch) {
+    } else if (branch_instruction) {
         rsp_state.has_delay_slot = 1;
         rsp_state.branch_target = branch_target;
     }

@@ -177,12 +177,12 @@ static bool execute_one(N64Machine *machine)
                 branch_target = branch ? (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu
                                        : (pc + 8u) & 0x0ffcu;
             break;
-        case 0x02: branch = true; branch_target = (instruction & 0x03ffffffu) << 2 & 0x0ffcu; break;
-        case 0x03: result = (pc + 8u) & 0x0ffcu; write_rt = true; rt = 31; branch = true; branch_target = (instruction & 0x03ffffffu) << 2 & 0x0ffcu; break;
-        case 0x04: branch = a == b; branch_target = (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu; break;
-        case 0x05: branch = a != b; branch_target = (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu; break;
-        case 0x06: branch = (int32_t)a <= 0; branch_target = (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu; break;
-        case 0x07: branch = (int32_t)a > 0; branch_target = (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu; break;
+        case 0x02: branch = true; branch_instruction = true; branch_target = (instruction & 0x03ffffffu) << 2 & 0x0ffcu; break;
+        case 0x03: result = (pc + 8u) & 0x0ffcu; write_rt = true; rt = 31; branch = true; branch_instruction = true; branch_target = (instruction & 0x03ffffffu) << 2 & 0x0ffcu; break;
+        case 0x04: branch = a == b; branch_instruction = true; branch_target = branch ? (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu : (pc + 8u) & 0x0ffcu; break;
+        case 0x05: branch = a != b; branch_instruction = true; branch_target = branch ? (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu : (pc + 8u) & 0x0ffcu; break;
+        case 0x06: branch = (int32_t)a <= 0; branch_instruction = true; branch_target = branch ? (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu : (pc + 8u) & 0x0ffcu; break;
+        case 0x07: branch = (int32_t)a > 0; branch_instruction = true; branch_target = branch ? (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu : (pc + 8u) & 0x0ffcu; break;
         case 0x08: case 0x09: result = a + (uint32_t)simm; write_rt = true; break;
         case 0x0a: result = (int32_t)a < simm; write_rt = true; break;
         case 0x0b: result = a < (uint32_t)simm; write_rt = true; break;

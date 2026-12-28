@@ -10,6 +10,7 @@ extern "C" {
 void *n64_rdp_vulkan_create(void *rdram, size_t rdram_size);
 void n64_rdp_vulkan_destroy(void *backend);
 void n64_rdp_vulkan_enqueue(void *backend, unsigned num_words, const uint32_t *words);
+void n64_rdp_vulkan_sync_load(void *backend);
 void n64_rdp_vulkan_sync_pipe(void *backend);
 void n64_rdp_vulkan_sync_tile(void *backend);
 void n64_rdp_vulkan_sync_full(void *backend);

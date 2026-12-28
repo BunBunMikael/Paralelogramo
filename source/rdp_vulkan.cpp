@@ -92,6 +92,11 @@ static void n64_rdp_vulkan_wait_idle(N64RdpVulkan *backend)
     backend->processor->wait_for_timeline(timeline);
 }
 
+extern "C" void n64_rdp_vulkan_sync_load(void *opaque)
+{
+    n64_rdp_vulkan_wait_idle(static_cast<N64RdpVulkan *>(opaque));
+}
+
 extern "C" void n64_rdp_vulkan_sync_pipe(void *opaque)
 {
     n64_rdp_vulkan_wait_idle(static_cast<N64RdpVulkan *>(opaque));

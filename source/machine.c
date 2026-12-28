@@ -1353,7 +1353,9 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
          * only after all earlier FIFO commands have been submitted, and the
          * MI interrupt is asserted at this command's emulated completion. */
         if (machine->rdp_backend) {
-            if (opcode == 0x27u)
+            if (opcode == 0x26u)
+                n64_rdp_vulkan_sync_load(machine->rdp_backend);
+            else if (opcode == 0x27u)
                 n64_rdp_vulkan_sync_pipe(machine->rdp_backend);
             else if (opcode == 0x28u)
                 n64_rdp_vulkan_sync_tile(machine->rdp_backend);

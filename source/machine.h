@@ -119,8 +119,8 @@ typedef struct {
     uint32_t rdp_queue_size;
     uint32_t rdp_queue_offset;
     uint64_t rdp_commands_processed;
-    /* DP work is submitted immediately to the asynchronous backend, while
-     * completion and SYNC_FULL interrupts retire on the emulated RCP clock. */
+    /* DP timeline uses half-CPU-cycle units: one 62.5 MHz DP command word
+     * consumes 1.5 cycles of the 93.75 MHz VR4300 clock. */
     uint64_t dpc_cycles_total;
     uint64_t dpc_cycles_elapsed;
     uint64_t dpc_command_target_cycles;

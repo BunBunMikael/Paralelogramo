@@ -1256,7 +1256,7 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
     if (!machine || !cycles)
         return;
 
-    machine->dpc_cycles_elapsed += cycles;
+    machine->dpc_cycles_elapsed += (uint64_t)cycles * 2u;
 
     /* FREEZE and FLUSH suspend command consumption without losing the
      * already fetched FIFO contents or the current command's DP deadline. */
@@ -1295,7 +1295,7 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
             uint64_t start = machine->dpc_cycles_total;
             if (start < machine->dpc_cycles_elapsed)
                 start = machine->dpc_cycles_elapsed;
-            machine->dpc_command_target_cycles = start + (uint64_t)words * 2u;
+            machine->dpc_command_target_cycles = start + (uint64_t)words * 3u;
             machine->dpc_cycles_total = machine->dpc_command_target_cycles;
             machine->dpc_command_words = (uint8_t)words;
             machine->dpc_command_opcode = (uint8_t)opcode;

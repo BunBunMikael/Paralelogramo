@@ -1262,6 +1262,13 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
         return;
 
     machine->dpc_cycles_elapsed += (uint64_t)cycles * 2u;
+    if (machine->rdp_queue_size || machine->dpc_end_valid ||
+        machine->dpc_command_active) {
+        uint64_t clock_units = (uint64_t)cycles * 2u +
+                               machine->dpc_clock_remainder;
+        machine->dpc_regs[4] += (uint32_t)(clock_units / 3u);
+        machine->dpc_clock_remainder = (uint8_t)(clock_units % 3u);
+    }
 
     /* The RDP consumes complete commands from the DPC FIFO on its own
      * clock. Submission to ParaLLEl-RDP therefore follows emulated DP
@@ -1299,6 +1306,8 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
             machine->dpc_cycles_total = machine->dpc_command_target_cycles;
             machine->dpc_command_words = (uint8_t)words;
             machine->dpc_command_opcode = (uint8_t)opcode;
+            if (opcode == 0x30u || opcode == 0x33u || opcode == 0x34u)
+                machine->dpc_regs[7] = 1u;
             machine->dpc_command_active = true;
         }
 
@@ -1336,6 +1345,8 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
         machine->rdp_queue_offset =
             (machine->rdp_queue_offset + words) % N64_RDP_QUEUE_CAPACITY;
         machine->rdp_queue_size -= words;
+        if (opcode == 0x30u || opcode == 0x33u || opcode == 0x34u)
+            machine->dpc_regs[7] = 0;
         if (!machine->rdp_queue_size)
             machine->rdp_queue_offset = 0;
         machine->dpc_regs[2] = (machine->dpc_regs[2] + words * 8u) & 0x00fffff8u;

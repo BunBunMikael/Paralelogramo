@@ -1289,7 +1289,6 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
 {
     if (!machine || !cycles || (machine->dpc_regs[3] & 0x06u))
         return;
-
     if (!machine->rdp_queue_size && !machine->dpc_end_valid &&
         !machine->dpc_command_active)
         return;
@@ -1301,25 +1300,17 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
     machine->dpc_regs[4] += (uint32_t)ticks_left;
 
     /*
-     * Run the DPC as an event-driven producer/consumer pair. Fetch bandwidth
-     * is one 64-bit pair per DP clock; command execution consumes one DP clock
-     * per pair in the command. Advancing directly to the next fetch threshold
-     * or command retirement preserves that ordering without iterating once
-     * for every 62.5 MHz DP clock on the Switch CPU.
+     * Work in command-sized batches rather than stepping every DP clock.
+     * This matters on Tegra X1: the DP clock is 62.5 MHz, so a per-clock
+     * scheduler loop would consume a large fraction of the CPU budget.
      */
     while (ticks_left) {
         if (!machine->dpc_command_active) {
             if (!machine->rdp_queue_size) {
-                if (!machine->dpc_end_valid ||
-                    machine->rdp_queue_size >= N64_RDP_QUEUE_CAPACITY)
-                    break;
-
                 uint32_t end = machine->dpc_regs[1] & ~7u;
                 uint32_t address = machine->dpc_fetch_address & ~7u;
-                if (address >= end) {
-                    machine->dpc_end_valid = false;
-                    continue;
-                }
+                if (!machine->dpc_end_valid || address >= end)
+                    break;
 
                 uint32_t first, second;
                 if (!dpc_fetch_pair(machine, address, &first, &second))
@@ -1335,7 +1326,8 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
                     machine->dpc_end_valid = false;
                 machine->dpc_cycles_elapsed += 3u;
                 ticks_left--;
-                continue;
+                if (!ticks_left)
+                    break;
             }
 
             uint32_t first = machine->rdp_command_buffer[
@@ -1343,6 +1335,7 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
             uint32_t opcode = (first >> 24) & 0x3fu;
             uint32_t words = rdp_command_length[opcode];
 
+            /* Fill this command's packet in a bounded burst. */
             while (machine->rdp_queue_size < words && ticks_left &&
                    machine->dpc_end_valid &&
                    machine->rdp_queue_size < N64_RDP_QUEUE_CAPACITY) {
@@ -1385,15 +1378,16 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
             machine->dpc_command_active = true;
         }
 
-        uint64_t command_ticks =
-            (machine->dpc_command_target_cycles -
-             machine->dpc_cycles_elapsed + 2u) / 3u;
+        uint64_t remaining_units =
+            machine->dpc_command_target_cycles -
+            machine->dpc_cycles_elapsed;
+        uint64_t command_ticks = (remaining_units + 2u) / 3u;
         if (!command_ticks)
             command_ticks = 1u;
         uint64_t elapsed_ticks = command_ticks < ticks_left ?
                                  command_ticks : ticks_left;
 
-        /* Fetch continues concurrently with command execution. */
+        /* Fetch subsequent commands concurrently while this packet executes. */
         if (machine->dpc_end_valid &&
             machine->rdp_queue_size < N64_RDP_QUEUE_CAPACITY) {
             uint32_t end = machine->dpc_regs[1] & ~7u;
@@ -1405,7 +1399,6 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
             uint64_t fetch_count = elapsed_ticks;
             if (fetch_count > fetchable) fetch_count = fetchable;
             if (fetch_count > free_slots) fetch_count = free_slots;
-
             for (uint64_t i = 0; i < fetch_count; i++) {
                 uint32_t fetch_first, fetch_second;
                 if (!dpc_fetch_pair(machine, address, &fetch_first,
@@ -1428,7 +1421,7 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
         ticks_left -= elapsed_ticks;
         if (machine->dpc_cycles_elapsed <
             machine->dpc_command_target_cycles)
-            continue;
+            break;
 
         uint32_t words = machine->dpc_command_words;
         uint32_t opcode = machine->dpc_command_opcode;
@@ -1478,11 +1471,6 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
         machine->dpc_regs[2] =
             (machine->dpc_regs[2] + words * 8u) & 0x00fffff8u;
         machine->dpc_command_active = false;
-
-        if (machine->dpc_end_valid &&
-            machine->rdp_queue_size < N64_RDP_QUEUE_CAPACITY &&
-            !(machine->dpc_regs[3] & 0x06u))
-            n64_machine_rdp_flush(machine);
     }
 
     bool pending = machine->rdp_queue_size || machine->dpc_end_valid ||

@@ -112,6 +112,7 @@ typedef struct {
     uint8_t sp_dma_head;
     uint8_t sp_dma_count;
     uint32_t dpc_regs[8];
+    uint32_t dpc_fetch_address;
     uint32_t *rdp_command_buffer;
     void *rdp_backend;
     void *audio_backend;

@@ -90,7 +90,7 @@ void n64_machine_rdp_flush(N64Machine *m)
     if (!m || !m->rdp_command_buffer || (m->dpc_regs[3] & 0x06u))
         return;
 
-    uint32_t current = m->dpc_regs[2] & ~7u;
+    uint32_t current = m->dpc_fetch_address & ~7u;
     uint32_t end = m->dpc_regs[1] & ~7u;
     if (current >= end) {
         m->dpc_end_valid = false;
@@ -126,7 +126,7 @@ void n64_machine_rdp_flush(N64Machine *m)
         current += copy_pairs * 8u;
     }
 
-    m->dpc_regs[2] = current;
+    m->dpc_fetch_address = current;
     m->dpc_end_valid = current < end;
     m->dpc_regs[5] = m->rdp_queue_size ? 1u : 0u;
     m->dpc_regs[6] = m->rdp_queue_size || m->dpc_end_valid ||
@@ -915,6 +915,7 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
             m->dpc_end_valid = true;
             if (m->dpc_start_valid) {
                 m->dpc_regs[2] = m->dpc_regs[0];
+                m->dpc_fetch_address = m->dpc_regs[0];
                 m->dpc_start_valid = false;
             }
             n64_machine_rdp_flush(m);
@@ -1211,6 +1212,11 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
 
     machine->dpc_cycles_elapsed += cycles;
 
+    /* FREEZE and FLUSH suspend command consumption without losing the
+     * already fetched FIFO contents or the current command's DP deadline. */
+    if (machine->dpc_regs[3] & 0x06u)
+        return;
+
     /* The RDP consumes complete commands from the DPC FIFO on its own
      * clock. Submission to ParaLLEl-RDP therefore follows emulated DP
      * progress rather than occurring synchronously at DPC_END. */
@@ -1271,6 +1277,7 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
                     (size_t)remaining * 2u * sizeof(uint32_t));
         machine->rdp_queue_size = remaining;
         machine->rdp_queue_offset = 0;
+        machine->dpc_regs[2] = (machine->dpc_regs[2] + words * 8u) & 0x00fffff8u;
         machine->dpc_command_active = false;
 
         if (machine->dpc_end_valid &&

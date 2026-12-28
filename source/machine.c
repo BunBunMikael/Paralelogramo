@@ -1349,8 +1349,10 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
             }
             if (opcode == 0x27u || opcode == 0x29u)
                 machine->dpc_regs[6] = 0;
-            if (opcode == 0x29u)
+            if (opcode == 0x29u) {
+                machine->dpc_regs[7] = 0;
                 n64_machine_raise_interrupt(machine, N64_MI_INTR_DP);
+            }
 
             machine->rdp_queue_offset =
                 (machine->rdp_queue_offset + words) %

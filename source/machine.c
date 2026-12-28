@@ -1283,15 +1283,6 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
         dp_ticks--;
     }
 
-    /* DP fetch and command execution share the same clock. A command may
-     * begin as soon as its complete parameter stream has arrived; subsequent
-     * fetches continue while it is executing. */
-    uint64_t command_budget = (uint64_t)cycles * 2u +
-                              machine->dpc_exec_remainder;
-    command_budget /= 3u;
-    machine->dpc_exec_remainder =
-        (uint8_t)(((uint64_t)cycles * 2u +
-                   machine->dpc_exec_remainder) % 3u);
 
     /* The RDP consumes complete commands from the DPC FIFO on its own
      * clock. Submission to ParaLLEl-RDP therefore follows emulated DP

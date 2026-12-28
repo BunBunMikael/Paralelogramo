@@ -487,9 +487,22 @@ static void write_cp0_register(N64Cpu *c, unsigned rd, uint64_t value, bool wide
         c->cp0[rd] = (uint32_t)value;
         c->cp0[CP0_CAUSE] &= ~(1ull << 15);
         break;
-    case CP0_STATUS:
-        c->cp0[rd] = (uint32_t)value;
+    case CP0_STATUS: {
+        /* Preserve implementation-owned/reserved fields while exposing the
+         * VR4300 software controls: interrupt masks, KSU, UX/SX/KX, FR,
+         * RE, CU, BEV, and the exception-mode stack. */
+        const uint32_t writable = 0xf27fff3fu;
+        uint32_t previous = (uint32_t)c->cp0[rd];
+        uint32_t requested = (uint32_t)value;
+        uint32_t next = (previous & ~writable) | (requested & writable);
+        /* The R4300 cannot change FR while a user-mode context is active.
+         * Treat FR as writable only in kernel mode, matching the privileged
+         * CP0 access rule and preventing an invalid live FPR reinterpretation. */
+        if (cpu_privilege_level(c) != 0u)
+            next = (next & ~(1u << 26)) | (previous & (1u << 26));
+        c->cp0[rd] = next;
         break;
+    }
     case CP0_CONFIG:
         /* On the VR4300, Config.K0 selects the KSEG0 cache algorithm.
          * The implementation and cache geometry fields are read-only. */

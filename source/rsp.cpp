@@ -71,6 +71,17 @@ static bool execute_one(N64Machine *machine)
 {
     uint32_t pc = rsp_state.pc & 0x0ffcu;
     uint32_t instruction = rsp_state.imem[pc >> 2];
+
+    /* RSP MTC0 to RD_LEN/WR_LEN stalls in place while DMA_FULL is set.
+     * The scheduler still advances the RCP after this instruction slot, so
+     * the active DMA can release a queue entry before the next retry. */
+    if ((instruction >> 26) == 0x10u &&
+        ((instruction >> 21) & 31u) == 4u &&
+        ((((instruction >> 11) & 31u) == 2u) ||
+         (((instruction >> 11) & 31u) == 3u)) &&
+        (machine->sp_regs[4] & 0x08u))
+        return true;
+
     bool had_delay = rsp_state.has_delay_slot != 0;
     uint32_t delayed_target = rsp_state.branch_target & 0x0ffcu;
     rsp_state.has_delay_slot = 0;

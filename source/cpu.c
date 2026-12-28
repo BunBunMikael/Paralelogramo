@@ -741,6 +741,14 @@ static bool write_mem(N64Cpu *c,N64Machine *m,uint64_t a,unsigned size,uint64_t 
     int tr=translate_address(c,a,true,&p);
     if(tr<=0) { *fault=tr==0?3u:tr==-1?3u:tr==-2?1u:5u; return false; }
     if (cpu_watch_match(c, a, size, true)) { *fault = 23u; return false; }
+    /* RD_LEN/WR_LEN writes are bus-stalled while both SP DMA queue
+     * entries are occupied. Advancing the shared machine timeline also
+     * lets the RSP and the active DMA retire work before the CPU retries. */
+    if (size == 4u &&
+        (p == N64_SP_REG_BASE + 8u || p == N64_SP_REG_BASE + 12u)) {
+        while (m->sp_dma_count >= 2u)
+            cpu_advance_clock_cycles(c, m, 1u);
+    }
     bool ok;
     if(size==1)ok=n64_bus_write8(m,p,(uint8_t)v);
     else if(size==2)ok=n64_bus_write16(m,p,(uint16_t)v);

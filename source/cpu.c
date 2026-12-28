@@ -491,7 +491,7 @@ static void write_cp0_register(N64Cpu *c, unsigned rd, uint64_t value, bool wide
         /* Preserve implementation-owned/reserved fields while exposing the
          * VR4300 software controls: interrupt masks, KSU, UX/SX/KX, FR,
          * RE, CU, BEV, and the exception-mode stack. */
-        const uint32_t writable = 0xf7ff7fffu;
+        const uint32_t writable = 0xf7ffffffu;
         uint32_t previous = (uint32_t)c->cp0[rd];
         uint32_t requested = (uint32_t)value;
         c->cp0[rd] = (previous & ~writable) | (requested & writable);

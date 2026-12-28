@@ -84,13 +84,27 @@ extern "C" void n64_rdp_vulkan_enqueue(void *opaque, unsigned num_words, const u
         backend->processor->enqueue_command(num_words, words);
 }
 
-extern "C" void n64_rdp_vulkan_sync_full(void *opaque)
+static void n64_rdp_vulkan_wait_idle(N64RdpVulkan *backend)
 {
-    auto *backend = static_cast<N64RdpVulkan *>(opaque);
     if (!backend || !backend->processor)
         return;
     uint64_t timeline = backend->processor->signal_timeline();
     backend->processor->wait_for_timeline(timeline);
+}
+
+extern "C" void n64_rdp_vulkan_sync_pipe(void *opaque)
+{
+    n64_rdp_vulkan_wait_idle(static_cast<N64RdpVulkan *>(opaque));
+}
+
+extern "C" void n64_rdp_vulkan_sync_tile(void *opaque)
+{
+    n64_rdp_vulkan_wait_idle(static_cast<N64RdpVulkan *>(opaque));
+}
+
+extern "C" void n64_rdp_vulkan_sync_full(void *opaque)
+{
+    n64_rdp_vulkan_wait_idle(static_cast<N64RdpVulkan *>(opaque));
 }
 
 extern "C" void n64_rdp_vulkan_set_vi_register(void *opaque, unsigned index, uint32_t value)

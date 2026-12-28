@@ -1341,7 +1341,7 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
                 ticks_left--;
             }
             if (machine->rdp_queue_size < words || !ticks_left)
-                continue;
+                break;
 
             machine->dpc_command_target_cycles =
                 machine->dpc_cycles_elapsed + (uint64_t)words * 3u;

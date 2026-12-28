@@ -1520,6 +1520,22 @@ bool n64_bus_read32(N64Machine *machine, uint32_t address, uint32_t *value)
         return true;
     }
 
+    /* RDRAM is the dominant CPU memory path for game code and libdragon
+     * workloads. Keep aligned word accesses on a single endian conversion
+     * and avoid four per-byte address translations. */
+    if (physical <= machine->rdram_size - 4u) {
+        *value = load_be32(machine->rdram + physical);
+        return true;
+    }
+    if (machine->rom && physical >= N64_CART_ROM_BASE) {
+        size_t offset = (size_t)(physical - N64_CART_ROM_BASE);
+        if (offset <= machine->rom->size - (machine->rom->size >= 4u ? 4u : machine->rom->size))
+            if (machine->rom->size >= 4u) {
+                *value = load_be32(machine->rom->data + offset);
+                return true;
+            }
+    }
+
     uint8_t bytes[4];
     for (unsigned i = 0; i < 4; i++) {
         uint32_t p = physical_address(address + i);
@@ -1602,6 +1618,11 @@ bool n64_bus_write32(N64Machine *machine, uint32_t address, uint32_t value)
         n64_machine_advance_cycles(machine, N64_PIF_WRITE_CYCLES);
         store_be32(machine->pif_ram + (p - N64_PIF_BASE), value);
         pif_parse_joybus(machine);
+        return true;
+    }
+    if (p <= machine->rdram_size - 4u) {
+        store_be32(machine->rdram + p, value);
+        mark_rdram_write(machine, p, 4u);
         return true;
     }
     for (unsigned i = 0; i < 4; i++) {

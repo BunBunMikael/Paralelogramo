@@ -596,8 +596,25 @@ static unsigned cpu_privilege_level(const N64Cpu *c)
 
 static int translate_address(N64Cpu *c,uint64_t address,bool write,uint32_t *physical)
 {
-    uint32_t v=(uint32_t)address, segment=v>>29;
     unsigned privilege=cpu_privilege_level(c);
+
+    /* XKPHYS is the 64-bit, unmapped kernel physical segment. The VR4300
+     * exposes the low 32-bit physical bus to the N64 platform; addresses
+     * outside that bus cannot reach a device and raise an address fault. */
+    if ((address & 0xc000000000000000ull) == 0x8000000000000000ull) {
+        if (privilege != 0u || !(c->cp0[CP0_STATUS] & (1ull << 7)))
+            return -3;
+        uint64_t phys = address & 0x07ffffffffffffffull;
+        if (phys > UINT32_MAX)
+            return -3;
+        *physical = (uint32_t)phys;
+        return 1;
+    }
+
+    /* The legacy 32-bit segments are sign-extended by the VR4300. */
+    if ((address >> 32) != 0xffffffffu && (address >> 32) != 0u)
+        return -3;
+    uint32_t v=(uint32_t)address, segment=v>>29;
 
     /* KSEG0/KSEG1 are direct-mapped physical windows reserved to kernel mode. */
     if ((address>>32)==0xffffffffu && (segment==4u || segment==5u)) {

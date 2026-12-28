@@ -87,7 +87,7 @@ static void test_machine_bus_and_mi(void)
 
     N64Machine machine = {0};
     assert(n64_machine_init(&machine, &rom));
-    assert(machine.rdram_size == N64_RDRAM_BASE_SIZE);
+    assert(machine.rdram_size == N64_RDRAM_EXPANDED_SIZE);
     assert(n64_bus_write32(&machine, 0x80000000u, 0x12345678u));
     uint32_t word = 0;
     assert(n64_bus_read32(&machine, 0xa0000000u, &word));

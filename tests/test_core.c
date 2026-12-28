@@ -131,6 +131,55 @@ static void test_machine_bus_and_mi(void)
     assert(!n64_machine_cpu_interrupt_pending(&machine));
     n64_machine_clear_interrupt(&machine, N64_MI_INTR_SP);
 
+    /* Cartridge EEPROM lives on Joybus channel 4, not a controller port. */
+    for (unsigned channel = 0; channel < 4u; channel++)
+        machine.joy_skip[channel] = true;
+    machine.joy_skip[4] = false;
+    machine.joy_reset[4] = false;
+    machine.joy_address[4] = 0u;
+    memset(machine.pif_ram, 0, sizeof(machine.pif_ram));
+    machine.pif_ram[0] = 1u; machine.pif_ram[1] = 3u; machine.pif_ram[2] = 0x00u;
+    assert(n64_bus_write32(&machine, 0x04800000u, 0x300u));
+    assert(n64_bus_write32(&machine, 0x04800004u, N64_PIF_BASE));
+    n64_machine_advance_cycles(&machine, 0x900u);
+    uint8_t eeprom_status[3];
+    assert(n64_bus_read8(&machine, 0x303u, &eeprom_status[0]));
+    assert(n64_bus_read8(&machine, 0x304u, &eeprom_status[1]));
+    assert(n64_bus_read8(&machine, 0x305u, &eeprom_status[2]));
+    assert(eeprom_status[0] == 0x00u && eeprom_status[1] == 0xc0u && eeprom_status[2] == 0x00u);
+
+    memset(machine.pif_ram, 0, sizeof(machine.pif_ram));
+    machine.pif_ram[0] = 10u; machine.pif_ram[1] = 1u;
+    machine.pif_ram[2] = 0x05u; machine.pif_ram[3] = 7u;
+    for (unsigned i = 0; i < 8u; i++)
+        machine.pif_ram[4u + i] = (uint8_t)(0x30u + i);
+    assert(n64_bus_write32(&machine, 0x04800000u, 0x300u));
+    assert(n64_bus_write32(&machine, 0x04800004u, N64_PIF_BASE));
+    n64_machine_advance_cycles(&machine, 0x900u);
+    assert(machine.eeprom_busy_cycles != 0u);
+
+    memset(machine.pif_ram, 0, sizeof(machine.pif_ram));
+    machine.pif_ram[0] = 1u; machine.pif_ram[1] = 3u; machine.pif_ram[2] = 0x00u;
+    assert(n64_bus_write32(&machine, 0x04800000u, 0x300u));
+    assert(n64_bus_write32(&machine, 0x04800004u, N64_PIF_BASE));
+    n64_machine_advance_cycles(&machine, 0x900u);
+    assert(n64_bus_read8(&machine, 0x305u, &eeprom_status[2]));
+    assert(eeprom_status[2] == 0x80u);
+
+    n64_machine_advance_cycles(&machine, N64_EEPROM_WRITE_CYCLES);
+    assert(machine.eeprom_busy_cycles == 0u);
+    memset(machine.pif_ram, 0, sizeof(machine.pif_ram));
+    machine.pif_ram[0] = 2u; machine.pif_ram[1] = 8u;
+    machine.pif_ram[2] = 0x04u; machine.pif_ram[3] = 7u;
+    assert(n64_bus_write32(&machine, 0x04800000u, 0x300u));
+    assert(n64_bus_write32(&machine, 0x04800004u, N64_PIF_BASE));
+    n64_machine_advance_cycles(&machine, 0x900u);
+    for (unsigned i = 0; i < 8u; i++) {
+        uint8_t byte = 0;
+        assert(n64_bus_read8(&machine, 0x304u + i, &byte));
+        assert(byte == (uint8_t)(0x30u + i));
+    }
+
     n64_machine_destroy(&machine);
     rom_unload(&rom);
     unlink(path);

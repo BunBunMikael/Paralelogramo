@@ -1587,6 +1587,12 @@ bool n64_bus_read8(N64Machine *machine, uint32_t address, uint8_t *value)
 
 bool n64_bus_read16(N64Machine *machine, uint32_t address, uint16_t *value)
 {
+    if (!machine || !value) return false;
+    uint32_t physical = physical_address(address);
+    if (physical <= machine->rdram_size - 2u) {
+        *value = load_be16(machine->rdram + physical);
+        return true;
+    }
     uint8_t a, b;
     if (!value || !n64_bus_read8(machine, address, &a) ||
         !n64_bus_read8(machine, address + 1u, &b)) return false;
@@ -1596,6 +1602,13 @@ bool n64_bus_read16(N64Machine *machine, uint32_t address, uint16_t *value)
 
 bool n64_bus_read64(N64Machine *machine, uint32_t address, uint64_t *value)
 {
+    if (!machine || !value) return false;
+    uint32_t physical = physical_address(address);
+    if (physical <= machine->rdram_size - 8u) {
+        *value = ((uint64_t)load_be32(machine->rdram + physical) << 32) |
+                 load_be32(machine->rdram + physical + 4u);
+        return true;
+    }
     uint32_t hi, lo;
     if (!value || !n64_bus_read32(machine, address, &hi) ||
         !n64_bus_read32(machine, address + 4u, &lo)) return false;
@@ -1668,12 +1681,27 @@ bool n64_bus_write8(N64Machine *machine, uint32_t address, uint8_t value)
 
 bool n64_bus_write16(N64Machine *machine, uint32_t address, uint16_t value)
 {
+    if (!machine) return false;
+    uint32_t physical = physical_address(address);
+    if (physical <= machine->rdram_size - 2u) {
+        store_be16(machine->rdram + physical, value);
+        mark_rdram_write(machine, physical, 2u);
+        return true;
+    }
     return n64_bus_write8(machine, address, (uint8_t)(value >> 8)) &&
            n64_bus_write8(machine, address + 1u, (uint8_t)value);
 }
 
 bool n64_bus_write64(N64Machine *machine, uint32_t address, uint64_t value)
 {
+    if (!machine) return false;
+    uint32_t physical = physical_address(address);
+    if (physical <= machine->rdram_size - 8u) {
+        store_be32(machine->rdram + physical, (uint32_t)(value >> 32));
+        store_be32(machine->rdram + physical + 4u, (uint32_t)value);
+        mark_rdram_write(machine, physical, 8u);
+        return true;
+    }
     return n64_bus_write32(machine, address, (uint32_t)(value >> 32)) &&
            n64_bus_write32(machine, address + 4u, (uint32_t)value);
 }

@@ -176,18 +176,38 @@ static bool execute_one(N64Machine *machine)
             default: break;
             }
             break;
-        case 0x01:
+        case 0x01: {
+            bool likely = false;
+            bool link = false;
+            bool condition = false;
             switch (rt) {
-            case 0x00: branch = (int32_t)a < 0; branch_instruction = true; break;
-            case 0x01: branch = (int32_t)a >= 0; branch_instruction = true; break;
-            case 0x10: branch = (int32_t)a < 0; branch_instruction = true; result = (pc + 8u) & 0x0ffcu; write_rd = true; rd = 31; break;
-            case 0x11: branch = (int32_t)a >= 0; branch_instruction = true; result = (pc + 8u) & 0x0ffcu; write_rd = true; rd = 31; break;
+            case 0x00: condition = (int32_t)a < 0; break;       /* BLTZ */
+            case 0x01: condition = (int32_t)a >= 0; break;      /* BGEZ */
+            case 0x02: condition = (int32_t)a < 0; likely = true; break;  /* BLTZL */
+            case 0x03: condition = (int32_t)a >= 0; likely = true; break; /* BGEZL */
+            case 0x10: condition = (int32_t)a < 0; link = true; break;   /* BLTZAL */
+            case 0x11: condition = (int32_t)a >= 0; link = true; break;  /* BGEZAL */
+            case 0x12: condition = (int32_t)a < 0; likely = true; link = true; break;  /* BLTZALL */
+            case 0x13: condition = (int32_t)a >= 0; likely = true; link = true; break; /* BGEZALL */
             default: break;
             }
-            if (branch_instruction)
-                branch_target = branch ? (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu
-                                       : (pc + 8u) & 0x0ffcu;
+            if (likely && !condition) {
+                /* A not-taken branch-likely annuls its delay-slot instruction. */
+                rsp_state.pc = (pc + 8u) & 0x0ffcu;
+            } else {
+                branch = condition;
+                branch_instruction = true;
+                branch_target = condition ?
+                    (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu :
+                    (pc + 8u) & 0x0ffcu;
+                if (link && condition) {
+                    result = (pc + 8u) & 0x0ffcu;
+                    write_rd = true;
+                    rd = 31u;
+                }
+            }
             break;
+        }
         case 0x02: branch = true; branch_instruction = true; branch_target = (instruction & 0x03ffffffu) << 2 & 0x0ffcu; break;
         case 0x03: result = (pc + 8u) & 0x0ffcu; write_rt = true; rt = 31; branch = true; branch_instruction = true; branch_target = (instruction & 0x03ffffffu) << 2 & 0x0ffcu; break;
         case 0x04: branch = a == b; branch_instruction = true; branch_target = branch ? (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu : (pc + 8u) & 0x0ffcu; break;

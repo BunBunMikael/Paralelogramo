@@ -1628,8 +1628,14 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
                 }
                 /* Frame-context rotation belongs to the VI timing domain,
                  * not the frontend's CPU execution batch size. */
-                if (machine->rdp_backend)
+                if (machine->rdp_backend) {
+                    /* Frame-context rotation drains ParaLLEl-RDP's command
+                     * ring, so first transfer any packets still accumulated
+                     * in the machine-side staging batch. A display list may
+                     * legitimately remain active across a VI field boundary. */
+                    rdp_submit_flush(machine);
                     n64_rdp_vulkan_begin_frame(machine->rdp_backend);
+                }
             }
             machine->vi_regs[4] = current_half_line;
             if (current_half_line < N64_VI_SCANLINE_COUNT) {

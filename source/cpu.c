@@ -516,11 +516,14 @@ static void write_cp0_register(N64Cpu *c, unsigned rd, uint64_t value, bool wide
         c->cp0[rd] = wide ? (value & ~3ull)
                           : sx32((uint32_t)value & 0xfffffffcu);
         break;
-    case CP0_XCONTEXT:
-        /* BadVPN2 is read-only; software may update PTEBase only. */
-        c->cp0[rd] = (c->cp0[rd] & 0x7ffffff0ull) |
-                     ((uint32_t)value & 0xff800000u);
+    case CP0_XCONTEXT: {
+        /* XContext.PTEBase occupies bits 63:33. Region and BadVPN2 are
+         * supplied by address translation and remain read-only. */
+        uint64_t requested = wide ? value : sx32((uint32_t)value);
+        c->cp0[rd] = (c->cp0[rd] & 0x1ffffffffull) |
+                     (requested & 0xfffffffe00000000ull);
         break;
+    }
     case CP0_WATCHLO:
         /* WatchLo[31:3] is the address match, with R/W enables in [1:0]. */
         c->cp0[rd] = (uint32_t)value & 0xfffffffbu;

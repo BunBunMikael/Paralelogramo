@@ -111,11 +111,6 @@ void n64_machine_rdp_flush(N64Machine *m)
     m->dpc_start_gclk = m->rdp_queue_size || m->dpc_end_valid ||
                         m->dpc_command_active;
     m->dpc_regs[5] = (m->rdp_queue_size || m->dpc_command_active) ? 1u : 0u;
-    m->dpc_regs[6] = m->dpc_command_active &&
-        ((m->dpc_command_opcode >= 0x08u &&
-          m->dpc_command_opcode <= 0x0fu) ||
-         m->dpc_command_opcode == 0x24u ||
-         m->dpc_command_opcode == 0x25u) ? 1u : 0u;
     m->dpc_ready = m->rdp_queue_size < N64_RDP_QUEUE_CAPACITY;
 }
 
@@ -1317,6 +1312,9 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
             uint32_t opcode = machine->dpc_command_opcode;
             if (opcode >= 8u) {
                 machine->rdp_commands_processed++;
+                if ((opcode >= 0x08u && opcode <= 0x0fu) ||
+                    opcode == 0x24u || opcode == 0x25u)
+                    machine->dpc_regs[6] = 1u;
                 if (machine->rdp_backend) {
                     const uint32_t *command =
                         machine->rdp_command_buffer +
@@ -1349,6 +1347,8 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
                 else if (opcode == 0x29u)
                     n64_rdp_vulkan_sync_full(machine->rdp_backend);
             }
+            if (opcode == 0x27u || opcode == 0x29u)
+                machine->dpc_regs[6] = 0;
             if (opcode == 0x29u)
                 n64_machine_raise_interrupt(machine, N64_MI_INTR_DP);
 
@@ -1375,11 +1375,6 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
                    machine->dpc_command_active;
     machine->dpc_regs[5] =
         (machine->rdp_queue_size || machine->dpc_command_active) ? 1u : 0u;
-    machine->dpc_regs[6] = machine->dpc_command_active &&
-        ((machine->dpc_command_opcode >= 0x08u &&
-          machine->dpc_command_opcode <= 0x0fu) ||
-         machine->dpc_command_opcode == 0x24u ||
-         machine->dpc_command_opcode == 0x25u) ? 1u : 0u;
     machine->dpc_ready =
         machine->rdp_queue_size < N64_RDP_QUEUE_CAPACITY;
     if (!pending)

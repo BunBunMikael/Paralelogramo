@@ -85,49 +85,31 @@ static const uint8_t rdp_command_length[64] = {
     1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
 };
 
+static bool dpc_fetch_pair(N64Machine *m, uint32_t address,
+                            uint32_t *first, uint32_t *second)
+{
+    if (!m || !first || !second)
+        return false;
+    if (m->dpc_regs[3] & 1u) {
+        uint32_t local = address & 0x0ff8u;
+        *first = m->sp_mem[(local >> 2) & 0x3ffu];
+        *second = m->sp_mem[((local + 4u) >> 2) & 0x3ffu];
+    } else {
+        uint32_t mask = (uint32_t)(m->rdram_size - 1u);
+        *first = load_be32(m->rdram + (address & mask));
+        *second = load_be32(m->rdram + ((address + 4u) & mask));
+    }
+    return true;
+}
+
 void n64_machine_rdp_flush(N64Machine *m)
 {
     if (!m || !m->rdp_command_buffer || (m->dpc_regs[3] & 0x06u))
         return;
-
-    uint32_t current = m->dpc_fetch_address & ~7u;
-    uint32_t end = m->dpc_regs[1] & ~7u;
-    if (current >= end) {
-        m->dpc_end_valid = false;
-        return;
-    }
-
-    m->dpc_regs[5] = 1u;
-    m->dpc_regs[6] = 1u;
-    m->dpc_start_gclk = true;
-    m->dpc_ready = false;
-
-    while (current < end && m->rdp_queue_size < N64_RDP_QUEUE_CAPACITY) {
-        uint32_t free_pairs = N64_RDP_QUEUE_CAPACITY - m->rdp_queue_size;
-        uint32_t remaining = (end - current) / 8u;
-        uint32_t copy_pairs = remaining < free_pairs ? remaining : free_pairs;
-        for (uint32_t i = 0; i < copy_pairs; i++) {
-            uint32_t address = current + i * 8u;
-            uint32_t first, second;
-            if (m->dpc_regs[3] & 1u) {
-                uint32_t local = address & 0x0ff8u;
-                first = m->sp_mem[(local >> 2) & 0x3ffu];
-                second = m->sp_mem[((local + 4u) >> 2) & 0x3ffu];
-            } else {
-                uint32_t mask = (uint32_t)(m->rdram_size - 1u);
-                first = load_be32(m->rdram + (address & mask));
-                second = load_be32(m->rdram + ((address + 4u) & mask));
-            }
-            uint32_t slot = ((m->rdp_queue_offset + m->rdp_queue_size + i) % N64_RDP_QUEUE_CAPACITY) * 2u;
-            m->rdp_command_buffer[slot] = first;
-            m->rdp_command_buffer[slot + 1u] = second;
-        }
-        m->rdp_queue_size += copy_pairs;
-        current += copy_pairs * 8u;
-    }
-
-    m->dpc_fetch_address = current;
-    m->dpc_end_valid = current < end;
+    if (m->dpc_fetch_address < (m->dpc_regs[1] & ~7u))
+        m->dpc_end_valid = true;
+    m->dpc_start_gclk = m->rdp_queue_size || m->dpc_end_valid ||
+                        m->dpc_command_active;
     m->dpc_regs[5] = m->rdp_queue_size ? 1u : 0u;
     m->dpc_regs[6] = m->rdp_queue_size || m->dpc_end_valid ||
                      m->dpc_command_active ? 1u : 0u;
@@ -1262,12 +1244,40 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
         return;
 
     machine->dpc_cycles_elapsed += (uint64_t)cycles * 2u;
+    uint64_t dp_ticks = 0;
     if (machine->rdp_queue_size || machine->dpc_end_valid ||
         machine->dpc_command_active) {
         uint64_t clock_units = (uint64_t)cycles * 2u +
                                machine->dpc_clock_remainder;
-        machine->dpc_regs[4] += (uint32_t)(clock_units / 3u);
+        dp_ticks = clock_units / 3u;
+        machine->dpc_regs[4] += (uint32_t)dp_ticks;
         machine->dpc_clock_remainder = (uint8_t)(clock_units % 3u);
+    }
+
+    /* The DPC fetches 64-bit words from RDRAM/XBUS at the DP clock rate.
+     * DPC_END only launches the transfer; it does not synchronously copy an
+     * entire display list into host memory. */
+    while (dp_ticks && machine->dpc_end_valid &&
+           machine->rdp_queue_size < N64_RDP_QUEUE_CAPACITY) {
+        uint32_t end = machine->dpc_regs[1] & ~7u;
+        uint32_t address = machine->dpc_fetch_address & ~7u;
+        if (address >= end) {
+            machine->dpc_end_valid = false;
+            break;
+        }
+        uint32_t first, second;
+        if (!dpc_fetch_pair(machine, address, &first, &second))
+            break;
+        uint32_t slot = ((machine->rdp_queue_offset +
+                          machine->rdp_queue_size) %
+                         N64_RDP_QUEUE_CAPACITY) * 2u;
+        machine->rdp_command_buffer[slot] = first;
+        machine->rdp_command_buffer[slot + 1u] = second;
+        machine->rdp_queue_size++;
+        machine->dpc_fetch_address = address + 8u;
+        if (machine->dpc_fetch_address >= end)
+            machine->dpc_end_valid = false;
+        dp_ticks--;
     }
 
     /* The RDP consumes complete commands from the DPC FIFO on its own

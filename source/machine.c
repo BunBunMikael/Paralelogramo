@@ -219,6 +219,16 @@ static bool sp_dma(N64Machine *m, bool dram_to_sp, uint32_t length_reg)
     return true;
 }
 
+static bool sp_dma_submit_cpu(N64Machine *m, bool dram_to_sp, uint32_t length_reg)
+{
+    /* CPU writes to RD_LEN/WR_LEN are bus-stalling operations when both
+     * hardware DMA queue entries are occupied. The RSP has its own
+     * instruction-level stall path; this handles CPU-originated DMA writes. */
+    while (m->sp_dma_count >= 2u)
+        n64_machine_advance_cycles(m, 2u);
+    return sp_dma(m, dram_to_sp, length_reg);
+}
+
 static void sp_dma_advance(N64Machine *m, uint32_t cycles)
 {
     if (!m->sp_dma_count || !cycles) return;
@@ -904,8 +914,8 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
         switch (index) {
         case 0: m->sp_regs[0] = value & 0x1fffu; return true;
         case 1: m->sp_regs[1] = value & 0x00ffffffu; return true;
-        case 2: return sp_dma(m, true, value);
-        case 3: return sp_dma(m, false, value);
+        case 2: return sp_dma_submit_cpu(m, true, value);
+        case 3: return sp_dma_submit_cpu(m, false, value);
         case 4: {
             uint32_t status = m->sp_regs[4];
             if (value & (1u << 0)) {

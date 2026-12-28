@@ -91,9 +91,12 @@ static bool dpc_fetch_pair(N64Machine *m, uint32_t address,
     if (!m || !first || !second)
         return false;
     if (m->dpc_regs[3] & 1u) {
-        uint32_t local = address & 0x0ff8u;
-        *first = m->sp_mem[(local >> 2) & 0x3ffu];
-        *second = m->sp_mem[((local + 4u) >> 2) & 0x3ffu];
+        /* XBUS display-list reads address the complete 8 KiB SP memory
+         * window. Bit 12 selects IMEM; masking to 4 KiB silently redirected
+         * every IMEM-resident display list into DMEM. */
+        uint32_t local = address & 0x1ff8u;
+        *first = m->sp_mem[local >> 2];
+        *second = m->sp_mem[((local + 4u) & 0x1ffcu) >> 2];
     } else {
         uint32_t mask = (uint32_t)(m->rdram_size - 1u);
         *first = load_be32(m->rdram + (address & mask));

@@ -507,8 +507,16 @@ static void write_cp0_register(N64Cpu *c, unsigned rd, uint64_t value, bool wide
         break;
     case CP0_EPC:
     case CP0_ERROREPC:
+        /* Exception return addresses are word aligned. */
+        c->cp0[rd] = (uint32_t)value & 0xfffffffcu;
+        break;
     case CP0_XCONTEXT:
+        /* BadVPN2 is read-only; software may update PTEBase only. */
+        c->cp0[rd] = (c->cp0[rd] & 0x7ffffff0ull) |
+                     ((uint32_t)value & 0xff800000u);
+        break;
     case CP0_WATCHLO:
+        /* WatchLo[31:3] is the address match, with R/W enables in [1:0]. */
         c->cp0[rd] = (uint32_t)value & 0xfffffffbu;
         break;
     case CP0_WATCHHI:

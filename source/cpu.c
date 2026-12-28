@@ -668,24 +668,44 @@ static void cpu_advance_clock_cycles(N64Cpu *c, N64Machine *m,
 {
     if (!cycles)
         return;
-    n64_machine_advance_cycles(m, cycles);
-    while (cycles--) {
-        c->count_cycle_remainder ^= 1u;
-        if (!c->count_cycle_remainder) {
-            c->cp0[CP0_COUNT] = (uint32_t)c->cp0[CP0_COUNT] + 1u;
-            if ((uint32_t)c->cp0[CP0_COUNT] ==
-                (uint32_t)c->cp0[CP0_COMPARE])
-                c->cp0[CP0_CAUSE] |= 1ull << 15;
-        }
-        if (n64_machine_cpu_interrupt_pending(m))
-            c->cp0[CP0_CAUSE] |= 1ull << 10;
-        else
-            c->cp0[CP0_CAUSE] &= ~(1ull << 10);
 
-        uint64_t wired = c->cp0[CP0_WIRED] & 31u;
-        uint64_t random = c->cp0[CP0_RANDOM] & 31u;
-        c->cp0[CP0_RANDOM] = (random <= wired) ? 31u : random - 1u;
+    /* Advance the shared device timeline first. CP0 Count/Random are local
+     * CPU counters, so their exact per-cycle state transitions can be folded
+     * into arithmetic instead of iterating once for every PI wait-state cycle.
+     * This keeps long cartridge stalls cheap on the Switch without changing
+     * the architectural counter values observed by the next instruction. */
+    n64_machine_advance_cycles(m, cycles);
+
+    uint64_t count_ticks = (uint64_t)c->count_cycle_remainder + cycles;
+    uint32_t count_steps = (uint32_t)(count_ticks >> 1);
+    c->count_cycle_remainder = (uint8_t)(count_ticks & 1u);
+    if (count_steps) {
+        uint32_t count = (uint32_t)c->cp0[CP0_COUNT];
+        uint32_t compare = (uint32_t)c->cp0[CP0_COMPARE];
+        uint32_t distance = compare - count;
+        /* Compare raises a sticky timer interrupt when Count crosses the
+         * programmed value, including across the 32-bit counter rollover. */
+        if (distance && count_steps >= distance)
+            c->cp0[CP0_CAUSE] |= 1ull << 15;
+        c->cp0[CP0_COUNT] = (uint32_t)(count + count_steps);
     }
+
+    if (n64_machine_cpu_interrupt_pending(m))
+        c->cp0[CP0_CAUSE] |= 1ull << 10;
+    else
+        c->cp0[CP0_CAUSE] &= ~(1ull << 10);
+
+    /* Random decrements once per CPU cycle and wraps from Wired back to 31.
+     * Reduce the elapsed cycles modulo that ring's period in constant time. */
+    uint32_t wired = (uint32_t)c->cp0[CP0_WIRED] & 31u;
+    uint32_t period = 32u - wired;
+    uint32_t random = (uint32_t)c->cp0[CP0_RANDOM] & 31u;
+    if (random < wired)
+        random = 31u;
+    uint32_t phase = random - wired;
+    uint32_t decrement = cycles % period;
+    uint32_t next_phase = (phase + period - decrement) % period;
+    c->cp0[CP0_RANDOM] = wired + next_phase;
 }
 
 static bool cpu_watch_match(const N64Cpu *c, uint64_t address,

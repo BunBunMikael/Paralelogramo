@@ -118,7 +118,7 @@ void n64_machine_rdp_flush(N64Machine *m)
                 first = load_be32(m->rdram + (address & mask));
                 second = load_be32(m->rdram + ((address + 4u) & mask));
             }
-            uint32_t slot = (m->rdp_queue_size + i) * 2u;
+            uint32_t slot = ((m->rdp_queue_offset + m->rdp_queue_size + i) % N64_RDP_QUEUE_CAPACITY) * 2u;
             m->rdp_command_buffer[slot] = first;
             m->rdp_command_buffer[slot + 1u] = second;
         }
@@ -1270,7 +1270,7 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
         if (!machine->dpc_command_active) {
             if (!machine->rdp_queue_size ||
                 machine->rdp_queue_size <
-                    rdp_command_length[(machine->rdp_command_buffer[0] >> 24) & 0x3fu]) {
+                    rdp_command_length[(machine->rdp_command_buffer[machine->rdp_queue_offset * 2u] >> 24) & 0x3fu]) {
                 if (machine->dpc_end_valid &&
                     !(machine->dpc_regs[3] & 0x06u)) {
                     uint32_t previous_fetch = machine->dpc_fetch_address;
@@ -1286,7 +1286,7 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
             if (!machine->rdp_queue_size)
                 break;
 
-            uint32_t first = machine->rdp_command_buffer[0];
+            uint32_t first = machine->rdp_command_buffer[machine->rdp_queue_offset * 2u];
             uint32_t opcode = (first >> 24) & 0x3fu;
             uint32_t words = rdp_command_length[opcode];
             if (machine->rdp_queue_size < words)
@@ -1309,9 +1309,19 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
         uint32_t opcode = machine->dpc_command_opcode;
         if (opcode >= 8u) {
             machine->rdp_commands_processed++;
-            if (machine->rdp_backend)
-                n64_rdp_vulkan_enqueue(machine->rdp_backend, words * 2u,
-                                       machine->rdp_command_buffer);
+            if (machine->rdp_backend) {
+                const uint32_t *command =
+                    machine->rdp_command_buffer + machine->rdp_queue_offset * 2u;
+                uint32_t wrapped[44];
+                if (machine->rdp_queue_offset + words > N64_RDP_QUEUE_CAPACITY) {
+                    for (uint32_t i = 0; i < words * 2u; i++)
+                        wrapped[i] = machine->rdp_command_buffer[
+                            ((machine->rdp_queue_offset * 2u + i) %
+                             (N64_RDP_QUEUE_CAPACITY * 2u))];
+                    command = wrapped;
+                }
+                n64_rdp_vulkan_enqueue(machine->rdp_backend, words * 2u, command);
+            }
         }
 
         /* SYNC_FULL is a real DP completion point. It reaches the backend
@@ -1323,13 +1333,11 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
             n64_machine_raise_interrupt(machine, N64_MI_INTR_DP);
         }
 
-        uint32_t remaining = machine->rdp_queue_size - words;
-        if (remaining)
-            memmove(machine->rdp_command_buffer,
-                    machine->rdp_command_buffer + words * 2u,
-                    (size_t)remaining * 2u * sizeof(uint32_t));
-        machine->rdp_queue_size = remaining;
-        machine->rdp_queue_offset = 0;
+        machine->rdp_queue_offset =
+            (machine->rdp_queue_offset + words) % N64_RDP_QUEUE_CAPACITY;
+        machine->rdp_queue_size -= words;
+        if (!machine->rdp_queue_size)
+            machine->rdp_queue_offset = 0;
         machine->dpc_regs[2] = (machine->dpc_regs[2] + words * 8u) & 0x00fffff8u;
         machine->dpc_command_active = false;
 

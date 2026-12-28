@@ -144,6 +144,18 @@ static bool rdram_copy_to_cart(N64Machine *m, uint32_t dram, uint32_t cart,
     return false;
 }
 
+static void sp_dma_update_status(N64Machine *m)
+{
+    /* The RSP reads DMA_FULL and DMA_BUSY through its COP0 bank, which
+     * aliases the SP register file directly rather than going through the
+     * CPU MMIO read path. Keep those read-only registers coherent there too. */
+    m->sp_regs[5] = m->sp_dma_count == 2u ? 1u : 0u;
+    m->sp_regs[6] = m->sp_dma_count != 0u ? 1u : 0u;
+    m->sp_regs[4] = (m->sp_regs[4] & ~0x0cu) |
+                    (m->sp_dma_count ? 0x04u : 0u) |
+                    (m->sp_dma_count == 2u ? 0x08u : 0u);
+}
+
 static void sp_dma_transfer_block(N64Machine *m, N64SpDma *dma)
 {
     uint32_t blocks_per_row = dma->length / 8u;
@@ -203,8 +215,7 @@ static bool sp_dma(N64Machine *m, bool dram_to_sp, uint32_t length_reg)
     dma->cycles_remaining = ((uint64_t)dma->length * dma->count / 8u) * 2u;
     if (!dma->cycles_remaining) dma->cycles_remaining = 2u;
     m->sp_dma_count++;
-    m->sp_regs[4] = (m->sp_regs[4] & ~0x0cu) | 0x04u |
-                    (m->sp_dma_count == 2u ? 0x08u : 0u);
+    sp_dma_update_status(m);
     return true;
 }
 
@@ -234,9 +245,7 @@ static void sp_dma_advance(N64Machine *m, uint32_t cycles)
     memset(dma, 0, sizeof(*dma));
     m->sp_dma_head = (uint8_t)((m->sp_dma_head + 1u) & 1u);
     m->sp_dma_count--;
-    m->sp_regs[4] = (m->sp_regs[4] & ~0x0cu) |
-                    (m->sp_dma_count ? 0x04u : 0u) |
-                    (m->sp_dma_count == 2u ? 0x08u : 0u);
+    sp_dma_update_status(m);
 }
 
 static void pif_parse_joybus(N64Machine *m)

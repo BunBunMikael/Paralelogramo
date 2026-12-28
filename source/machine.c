@@ -964,7 +964,10 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
             if (value & 0x40u) m->dpc_regs[7] = 0;
             if (value & 0x80u) m->dpc_regs[6] = 0;
             if (value & 0x100u) m->dpc_regs[5] = 0;
-            if (value & 0x200u) m->dpc_regs[4] = 0;
+            if (value & 0x200u) {
+                m->dpc_regs[4] = 0;
+                m->dpc_clock_remainder = 0;
+            }
             return true;
         default:
             return false;

@@ -895,7 +895,8 @@ static bool read_register(N64Machine *m, uint32_t address, uint32_t *value)
                      (m->dpc_regs[6] ? 0x20u : 0u) |
                      (m->dpc_regs[5] ? 0x40u : 0u) |
                      (m->dpc_ready ? 0x80u : 0u) |
-                     (m->dpc_end_valid ? 0x100u : 0u) |
+                     ((m->rdp_queue_size || m->dpc_end_valid ||
+                       m->dpc_command_active) ? 0x100u : 0u) |
                      (m->dpc_end_valid ? 0x200u : 0u) |
                      (m->dpc_start_valid ? 0x400u : 0u);
         } else {

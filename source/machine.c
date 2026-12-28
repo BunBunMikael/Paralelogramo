@@ -643,6 +643,53 @@ static void pi_complete_dma(N64Machine *m)
     m->pi_regs[4] &= ~0x03u; /* DMA_BUSY and IO_BUSY */
 }
 
+static uint32_t pi_dma_completed_bytes(const N64Machine *m,
+                                       const N64PiDma *dma,
+                                       uint64_t elapsed)
+{
+    if (!m || !dma || !elapsed || !dma->length)
+        return 0u;
+
+    unsigned base = dma->cart_address >= N64_CART_ROM_BASE ? 5u : 9u;
+    uint32_t latency = m->pi_regs[base] & 0xffu;
+    uint32_t pulse = m->pi_regs[base + 1u] & 0xffu;
+    uint32_t page_size = m->pi_regs[base + 2u] & 0x0fu;
+    uint32_t release = m->pi_regs[base + 3u] & 0x3fu;
+    uint32_t page_bytes = 1u << (page_size + 2u);
+    uint32_t halfword_cycles = latency + pulse + 2u;
+    uint32_t release_cycles = release + 1u;
+    uint32_t transferred = 0u;
+
+    /* PI transactions are page-oriented. Each page pays its release/setup
+     * interval, then each 16-bit cartridge beat pays latency and pulse time.
+     * Only completed beats become visible in RDRAM; this also preserves the
+     * partially completed DMA state when another RCP device runs mid-page. */
+    while (transferred < dma->length) {
+        uint32_t dram = dma->dram_address + transferred;
+        uint32_t page_remaining = page_bytes - (dram & (page_bytes - 1u));
+        uint32_t page_length = dma->length - transferred;
+        if (page_length > page_remaining)
+            page_length = page_remaining;
+
+        if (elapsed < release_cycles)
+            break;
+        elapsed -= release_cycles;
+
+        uint32_t page_done = 0u;
+        while (page_done < page_length) {
+            if (elapsed < halfword_cycles)
+                return transferred + page_done;
+            elapsed -= halfword_cycles;
+            uint32_t beat = page_length - page_done;
+            if (beat > 2u)
+                beat = 2u;
+            page_done += beat;
+        }
+        transferred += page_length;
+    }
+    return transferred;
+}
+
 static void pi_dma_advance(N64Machine *m, uint32_t cycles)
 {
     N64PiDma *dma = &m->pi_dma;
@@ -653,20 +700,19 @@ static void pi_dma_advance(N64Machine *m, uint32_t cycles)
     elapsed += cycles;
     if (elapsed > dma->total_cycles)
         elapsed = dma->total_cycles;
-    uint64_t target = (elapsed * dma->length) / dma->total_cycles;
 
+    uint32_t target = pi_dma_completed_bytes(m, dma, elapsed);
     if (target > dma->bytes_transferred) {
-        uint32_t amount = (uint32_t)(target - dma->bytes_transferred);
+        uint32_t amount = target - dma->bytes_transferred;
         uint32_t dram = dma->dram_address + dma->bytes_transferred;
         uint32_t cart = dma->cart_address + dma->bytes_transferred;
         if (!rdram_copy_from_cart(m, dram, cart, amount)) {
             dma->cart_to_rdram = false;
             return;
         }
-        dma->bytes_transferred += amount;
+        dma->bytes_transferred = target;
     }
 }
-
 static bool ri_active(const N64Machine *m)
 {
     return m->ri_current_loaded && m->ri_regs[3] == 0x14u;

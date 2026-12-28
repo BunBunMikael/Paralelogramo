@@ -207,8 +207,17 @@ static void sp_dma_transfer_block(N64Machine *m, N64SpDma *dma)
 
 static bool sp_dma(N64Machine *m, bool dram_to_sp, uint32_t length_reg)
 {
-    if (m->sp_dma_count >= 2u)
-        return false;
+    /* The SP exposes a two-entry DMA queue. A CPU write to RD_LEN or
+     * WR_LEN while DMA_FULL is asserted is held at the SP bus interface
+     * until the active transfer frees a slot; it is not a failed store. */
+    while (m->sp_dma_count >= 2u) {
+        const N64SpDma *head = &m->sp_dma_queue[m->sp_dma_head];
+        uint32_t wait = head->cycles_remaining > 2u ? 2u :
+                        (uint32_t)head->cycles_remaining;
+        if (!wait)
+            wait = 1u;
+        n64_machine_advance_cycles(m, wait);
+    }
     N64SpDma *dma = &m->sp_dma_queue[(m->sp_dma_head + m->sp_dma_count) & 1u];
     memset(dma, 0, sizeof(*dma));
     dma->sp_address = m->sp_regs[0] & 0x1ff8u;

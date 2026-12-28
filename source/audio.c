@@ -13,6 +13,8 @@ typedef struct {
     AudioOutBuffer buffers[N64_AUDIO_BUFFER_COUNT];
     bool in_use[N64_AUDIO_BUFFER_COUNT];
     uint32_t output_rate;
+    uint32_t resample_source_rate;
+    uint64_t resample_phase;
     bool started;
 } N64Audio;
 
@@ -142,12 +144,22 @@ void n64_audio_submit_dma(void *opaque, const uint8_t *rdram, size_t rdram_size,
     if (!source_rate)
         source_rate = audio->output_rate;
 
-    uint64_t output_frames = ((uint64_t)input_frames * audio->output_rate +
-                              source_rate - 1u) / source_rate;
-    if (!output_frames)
-        return;
+    if (audio->resample_source_rate != source_rate) {
+        audio->resample_source_rate = source_rate;
+        audio->resample_phase = 0;
+    }
 
+    /* Carry the fractional source position across AI DMA boundaries. Rounding
+     * every descriptor independently accumulates sample-clock drift and can
+     * create a discontinuity at each libdragon audio buffer boundary. */
     uint64_t step = ((uint64_t)source_rate << 32) / audio->output_rate;
+    uint64_t input_limit = (uint64_t)input_frames << 32;
+    if (audio->resample_phase >= input_limit) {
+        audio->resample_phase -= input_limit;
+        return;
+    }
+    uint64_t remaining_phase = input_limit - audio->resample_phase;
+    uint64_t output_frames = (remaining_phase + step - 1u) / step;
     uint32_t mask = (uint32_t)(rdram_size - 1u);
     uint64_t output_index = 0;
 
@@ -163,7 +175,7 @@ void n64_audio_submit_dma(void *opaque, const uint8_t *rdram, size_t rdram_size,
             chunk = N64_AUDIO_BUFFER_FRAMES;
 
         for (uint64_t i = 0; i < chunk; i++) {
-            uint64_t position = (output_index + i) * step;
+            uint64_t position = audio->resample_phase + (output_index + i) * step;
             uint32_t source_index = (uint32_t)(position >> 32);
             uint32_t fraction = (uint32_t)position;
             if (source_index >= input_frames)
@@ -189,4 +201,6 @@ void n64_audio_submit_dma(void *opaque, const uint8_t *rdram, size_t rdram_size,
         audio->in_use[slot] = true;
         output_index += chunk;
     }
+
+    audio->resample_phase += output_frames * step - input_limit;
 }

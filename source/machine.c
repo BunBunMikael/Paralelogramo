@@ -1268,16 +1268,23 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
      * progress rather than occurring synchronously at DPC_END. */
     for (;;) {
         if (!machine->dpc_command_active) {
-            if (!machine->rdp_queue_size) {
+            if (!machine->rdp_queue_size ||
+                machine->rdp_queue_size <
+                    rdp_command_length[(machine->rdp_command_buffer[0] >> 24) & 0x3fu]) {
                 if (machine->dpc_end_valid &&
                     !(machine->dpc_regs[3] & 0x06u)) {
+                    uint32_t previous_fetch = machine->dpc_fetch_address;
+                    uint32_t previous_size = machine->rdp_queue_size;
                     n64_machine_rdp_flush(machine);
-                    if (!machine->rdp_queue_size)
+                    if (machine->dpc_fetch_address == previous_fetch &&
+                        machine->rdp_queue_size == previous_size)
                         break;
                 } else {
                     break;
                 }
             }
+            if (!machine->rdp_queue_size)
+                break;
 
             uint32_t first = machine->rdp_command_buffer[0];
             uint32_t opcode = (first >> 24) & 0x3fu;

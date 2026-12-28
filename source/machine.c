@@ -1321,7 +1321,7 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
                     machine->dpc_command_target_cycles;
                 machine->dpc_command_words = (uint8_t)words;
                 machine->dpc_command_opcode = (uint8_t)opcode;
-                if (opcode == 0x30u || opcode == 0x33u || opcode == 0x34u)
+                if (opcode == 0x32u || opcode == 0x33u || opcode == 0x34u)
                     machine->dpc_regs[7] = 1u;
                 if ((opcode >= 0x08u && opcode <= 0x0fu) ||
                     opcode == 0x24u || opcode == 0x25u ||

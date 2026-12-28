@@ -160,6 +160,8 @@ void n64_audio_submit_dma(void *opaque, const uint8_t *rdram, size_t rdram_size,
     }
     uint64_t remaining_phase = input_limit - audio->resample_phase;
     uint64_t output_frames = (remaining_phase + step - 1u) / step;
+    uint64_t initial_phase = audio->resample_phase;
+    audio->resample_phase = initial_phase + output_frames * step - input_limit;
     uint32_t mask = (uint32_t)(rdram_size - 1u);
     uint64_t output_index = 0;
 
@@ -175,7 +177,7 @@ void n64_audio_submit_dma(void *opaque, const uint8_t *rdram, size_t rdram_size,
             chunk = N64_AUDIO_BUFFER_FRAMES;
 
         for (uint64_t i = 0; i < chunk; i++) {
-            uint64_t position = audio->resample_phase + (output_index + i) * step;
+            uint64_t position = initial_phase + (output_index + i) * step;
             uint32_t source_index = (uint32_t)(position >> 32);
             uint32_t fraction = (uint32_t)position;
             if (source_index >= input_frames)
@@ -202,5 +204,4 @@ void n64_audio_submit_dma(void *opaque, const uint8_t *rdram, size_t rdram_size,
         output_index += chunk;
     }
 
-    audio->resample_phase += output_frames * step - input_limit;
 }

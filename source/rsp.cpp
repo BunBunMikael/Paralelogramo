@@ -183,6 +183,21 @@ static bool execute_one(N64Machine *machine)
         case 0x05: branch = a != b; branch_instruction = true; branch_target = branch ? (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu : (pc + 8u) & 0x0ffcu; break;
         case 0x06: branch = (int32_t)a <= 0; branch_instruction = true; branch_target = branch ? (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu : (pc + 8u) & 0x0ffcu; break;
         case 0x07: branch = (int32_t)a > 0; branch_instruction = true; branch_target = branch ? (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu : (pc + 8u) & 0x0ffcu; break;
+        case 0x14: case 0x15: case 0x16: case 0x17: {
+            bool taken = op == 0x14u ? a == b :
+                         op == 0x15u ? a != b :
+                         op == 0x16u ? (int32_t)a <= 0 :
+                                       (int32_t)a > 0;
+            if (taken) {
+                branch = true;
+                branch_instruction = true;
+                branch_target = (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu;
+            } else {
+                /* Branch-likely annuls the instruction in the delay slot. */
+                rsp_state.pc = (pc + 8u) & 0x0ffcu;
+            }
+            break;
+        }
         case 0x08: case 0x09: result = a + (uint32_t)simm; write_rt = true; break;
         case 0x0a: result = (int32_t)a < simm; write_rt = true; break;
         case 0x0b: result = a < (uint32_t)simm; write_rt = true; break;

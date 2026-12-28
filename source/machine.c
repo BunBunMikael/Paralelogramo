@@ -120,15 +120,17 @@ void n64_machine_rdp_flush(N64Machine *m)
 static bool rdram_copy_from_cart(N64Machine *m, uint32_t dram, uint32_t cart,
                                  size_t length)
 {
-    if (!m->rom || dram > m->rdram_size || length > m->rdram_size - dram ||
-        cart < N64_CART_ROM_BASE)
-        return false;
-
-    size_t offset = (size_t)(cart - N64_CART_ROM_BASE);
-    if (offset > m->rom->size || length > m->rom->size - offset)
-        return false;
-
-    memcpy(m->rdram + dram, m->rom->data + offset, length);
+    if (!m || dram > m->rdram_size || length > m->rdram_size - dram) return false;
+    if (cart >= N64_SRAM_BASE && cart < N64_SRAM_BASE + N64_SRAM_SIZE) {
+        size_t offset = (size_t)(cart - N64_SRAM_BASE);
+        if (length > N64_SRAM_SIZE - offset) return false;
+        memcpy(m->rdram + dram, m->sram + offset, length);
+    } else {
+        if (!m->rom || cart < N64_CART_ROM_BASE) return false;
+        size_t offset = (size_t)(cart - N64_CART_ROM_BASE);
+        if (offset > m->rom->size || length > m->rom->size - offset) return false;
+        memcpy(m->rdram + dram, m->rom->data + offset, length);
+    }
     mark_rdram_write(m, dram, length);
     return true;
 }
@@ -136,12 +138,11 @@ static bool rdram_copy_from_cart(N64Machine *m, uint32_t dram, uint32_t cart,
 static bool rdram_copy_to_cart(N64Machine *m, uint32_t dram, uint32_t cart,
                                size_t length)
 {
-    /* Cartridge ROM is read-only. Save devices will provide writable targets. */
-    (void)m;
-    (void)dram;
-    (void)cart;
-    (void)length;
-    return false;
+    if (!m || dram > m->rdram_size || length > m->rdram_size - dram || cart < N64_SRAM_BASE || cart >= N64_SRAM_BASE + N64_SRAM_SIZE) return false;
+    size_t offset = (size_t)(cart - N64_SRAM_BASE);
+    if (length > N64_SRAM_SIZE - offset) return false;
+    memcpy(m->sram + offset, m->rdram + dram, length);
+    return true;
 }
 
 static void sp_dma_update_status(N64Machine *m)
@@ -593,12 +594,12 @@ static uint64_t pi_dma_duration(const N64Machine *m, uint32_t dram,
     return cycles ? cycles : 1u;
 }
 
-uint32_t n64_machine_pi_cpu_read_cycles(const N64Machine *machine,
-                                            uint32_t cart_address,
-                                            uint32_t length)
+uint32_t n64_machine_pi_cpu_access_cycles(const N64Machine *machine, uint32_t cart_address, uint32_t length)
 {
-    if (!machine || !length || cart_address < N64_CART_ROM_BASE)
-        return 0u;
+    if (!machine || !length) return 0u;
+    bool sram = cart_address >= N64_SRAM_BASE && cart_address < N64_SRAM_BASE + N64_SRAM_SIZE && length <= N64_SRAM_BASE + N64_SRAM_SIZE - cart_address;
+    bool rom = cart_address >= N64_CART_ROM_BASE && machine->rom && cart_address - N64_CART_ROM_BASE <= machine->rom->size && length <= machine->rom->size - (cart_address - N64_CART_ROM_BASE);
+    if (!sram && !rom) return 0u;
     return (uint32_t)pi_dma_duration(machine, cart_address, cart_address, length);
 }
 
@@ -614,6 +615,7 @@ static bool pi_begin_dma(N64Machine *m, bool cart_to_rdram, uint32_t length_reg)
     dma->cart_address = m->pi_regs[1] & 0xfffffffeu;
     dma->length = (length_reg & 0x00ffffffu) + 1u;
     dma->cart_to_rdram = cart_to_rdram;
+    dma->error = false;
     dma->cycles_remaining = pi_dma_duration(
         m, dma->dram_address, dma->cart_address, dma->length);
     dma->total_cycles = dma->cycles_remaining;
@@ -630,8 +632,7 @@ static void pi_complete_dma(N64Machine *m)
     if (!dma->active)
         return;
 
-    bool ok = dma->cart_to_rdram &&
-              dma->bytes_transferred == dma->length;
+    bool ok = !dma->error && dma->bytes_transferred == dma->length;
     if (!ok) {
         m->pi_regs[4] |= 0x04u; /* PI_ERROR */
     } else {
@@ -695,7 +696,7 @@ static uint32_t pi_dma_completed_bytes(const N64Machine *m,
 static void pi_dma_advance(N64Machine *m, uint32_t cycles)
 {
     N64PiDma *dma = &m->pi_dma;
-    if (!dma->active || !dma->cart_to_rdram || !cycles)
+    if (!dma->active || !cycles || dma->error)
         return;
 
     uint64_t elapsed = dma->total_cycles - dma->cycles_remaining;
@@ -708,8 +709,9 @@ static void pi_dma_advance(N64Machine *m, uint32_t cycles)
         uint32_t amount = target - dma->bytes_transferred;
         uint32_t dram = dma->dram_address + dma->bytes_transferred;
         uint32_t cart = dma->cart_address + dma->bytes_transferred;
-        if (!rdram_copy_from_cart(m, dram, cart, amount)) {
-            dma->cart_to_rdram = false;
+        bool copied = dma->cart_to_rdram ? rdram_copy_from_cart(m, dram, cart, amount) : rdram_copy_to_cart(m, dram, cart, amount);
+        if (!copied) {
+            dma->error = true;
             return;
         }
         dma->bytes_transferred = target;
@@ -1205,6 +1207,7 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
         machine->rdram_regs[i][9]=0x00000500u;
     }
     machine->rom = rom;
+    memset(machine->sram, 0xff, sizeof(machine->sram));
     detect_cic(machine,rom);
     uint8_t country = rom->country_code;
     bool pal_timing = country == 'D' || country == 'F' || country == 'I' ||
@@ -1611,6 +1614,7 @@ bool n64_bus_read32(N64Machine *machine, uint32_t address, uint32_t *value)
         *value = load_be32(machine->rdram + physical);
         return true;
     }
+    if (physical >= N64_SRAM_BASE && physical <= N64_SRAM_BASE + N64_SRAM_SIZE - 4u) { *value = load_be32(machine->sram + (physical - N64_SRAM_BASE)); return true; }
     if (machine->rom && physical >= N64_CART_ROM_BASE) {
         size_t offset = (size_t)(physical - N64_CART_ROM_BASE);
         if (offset <= machine->rom->size - (machine->rom->size >= 4u ? 4u : machine->rom->size))
@@ -1648,6 +1652,7 @@ bool n64_bus_read8(N64Machine *machine, uint32_t address, uint8_t *value)
         return true;
     }
     if (p < machine->rdram_size) { *value = machine->rdram[p]; return true; }
+    if (p >= N64_SRAM_BASE && p < N64_SRAM_BASE + N64_SRAM_SIZE) { *value = machine->sram[p - N64_SRAM_BASE]; return true; }
     if (p >= N64_CART_ROM_BASE && machine->rom) {
         size_t offset = (size_t)(p - N64_CART_ROM_BASE);
         if (offset < machine->rom->size) { *value = machine->rom->data[offset]; return true; }
@@ -1677,6 +1682,7 @@ bool n64_bus_read16(N64Machine *machine, uint32_t address, uint16_t *value)
         *value = load_be16(machine->rdram + physical);
         return true;
     }
+    if (physical >= N64_SRAM_BASE && physical <= N64_SRAM_BASE + N64_SRAM_SIZE - 2u) { *value = load_be16(machine->sram + (physical - N64_SRAM_BASE)); return true; }
     if (machine->rom && physical >= N64_CART_ROM_BASE) {
         size_t offset = (size_t)(physical - N64_CART_ROM_BASE);
         if (machine->rom->size >= 2u && offset <= machine->rom->size - 2u) {
@@ -1700,6 +1706,7 @@ bool n64_bus_read64(N64Machine *machine, uint32_t address, uint64_t *value)
                  load_be32(machine->rdram + physical + 4u);
         return true;
     }
+    if (physical >= N64_SRAM_BASE && physical <= N64_SRAM_BASE + N64_SRAM_SIZE - 8u) { *value = ((uint64_t)load_be32(machine->sram + (physical - N64_SRAM_BASE)) << 32) | load_be32(machine->sram + (physical - N64_SRAM_BASE) + 4u); return true; }
     if (machine->rom && physical >= N64_CART_ROM_BASE) {
         size_t offset = (size_t)(physical - N64_CART_ROM_BASE);
         if (machine->rom->size >= 8u && offset <= machine->rom->size - 8u) {
@@ -1732,6 +1739,7 @@ bool n64_bus_write32(N64Machine *machine, uint32_t address, uint32_t value)
         pif_parse_joybus(machine);
         return true;
     }
+    if (p >= N64_SRAM_BASE && p <= N64_SRAM_BASE + N64_SRAM_SIZE - 4u) { store_be32(machine->sram + (p - N64_SRAM_BASE), value); return true; }
     if (p <= machine->rdram_size - 4u) {
         store_be32(machine->rdram + p, value);
         mark_rdram_write(machine, p, 4u);
@@ -1760,6 +1768,7 @@ bool n64_bus_write8(N64Machine *machine, uint32_t address, uint8_t value)
         pif_parse_joybus(machine);
         return true;
     }
+    if (p >= N64_SRAM_BASE && p < N64_SRAM_BASE + N64_SRAM_SIZE) { machine->sram[p - N64_SRAM_BASE] = value; return true; }
     if (p < machine->rdram_size) { machine->rdram[p] = value; mark_rdram_write(machine, p, 1u); return true; }
     if ((p >= N64_MI_BASE && p < N64_MI_BASE + 0x10u) ||
         (p >= N64_SP_REG_BASE && p < N64_SP_REG_BASE + 0x20u) ||
@@ -1782,6 +1791,7 @@ bool n64_bus_write16(N64Machine *machine, uint32_t address, uint16_t value)
 {
     if (!machine) return false;
     uint32_t physical = physical_address(address);
+    if (physical >= N64_SRAM_BASE && physical <= N64_SRAM_BASE + N64_SRAM_SIZE - 2u) { store_be16(machine->sram + (physical - N64_SRAM_BASE), value); return true; }
     if (physical <= machine->rdram_size - 2u) {
         store_be16(machine->rdram + physical, value);
         mark_rdram_write(machine, physical, 2u);
@@ -1795,6 +1805,7 @@ bool n64_bus_write64(N64Machine *machine, uint32_t address, uint64_t value)
 {
     if (!machine) return false;
     uint32_t physical = physical_address(address);
+    if (physical >= N64_SRAM_BASE && physical <= N64_SRAM_BASE + N64_SRAM_SIZE - 8u) { store_be32(machine->sram + (physical - N64_SRAM_BASE), (uint32_t)(value >> 32)); store_be32(machine->sram + (physical - N64_SRAM_BASE) + 4u, (uint32_t)value); return true; }
     if (physical <= machine->rdram_size - 8u) {
         store_be32(machine->rdram + physical, (uint32_t)(value >> 32));
         store_be32(machine->rdram + physical + 4u, (uint32_t)value);

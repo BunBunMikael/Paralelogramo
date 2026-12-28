@@ -8,6 +8,8 @@
 
 #define N64_RDRAM_BASE_SIZE (4u * 1024u * 1024u)
 #define N64_RDRAM_EXPANDED_SIZE (8u * 1024u * 1024u)
+#define N64_SRAM_BASE 0x08000000u
+#define N64_SRAM_SIZE (32u * 1024u)
 #define N64_CART_ROM_BASE 0x10000000u
 #define N64_SP_MEM_SIZE 0x2000u
 #define N64_SP_REG_BASE 0x04040000u
@@ -72,6 +74,7 @@ typedef struct {
     uint32_t bytes_transferred;
     bool active;
     bool cart_to_rdram;
+    bool error;
 } N64PiDma;
 
 typedef struct {
@@ -96,6 +99,7 @@ typedef struct {
     uint32_t *rdram_write_versions;
     size_t rdram_write_version_count;
     const RomImage *rom;
+    uint8_t sram[N64_SRAM_SIZE];
 
     uint32_t mi_mode;
     uint32_t mi_intr;
@@ -196,7 +200,7 @@ void n64_machine_raise_interrupt(N64Machine *machine, N64MiInterrupt interrupt);
 void n64_machine_clear_interrupt(N64Machine *machine, N64MiInterrupt interrupt);
 bool n64_machine_cpu_interrupt_pending(const N64Machine *machine);
 void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles);
-uint32_t n64_machine_pi_cpu_read_cycles(const N64Machine *machine,
+uint32_t n64_machine_pi_cpu_access_cycles(const N64Machine *machine,
                                             uint32_t cart_address,
                                             uint32_t length);
 void n64_machine_rdp_flush(N64Machine *machine);

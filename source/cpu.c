@@ -721,13 +721,8 @@ static bool read_mem(N64Cpu *c,N64Machine *m,uint64_t a,unsigned size,uint64_t *
     /* Cartridge ROM is reached through the PI domain, not RDRAM's cached
      * path. Charge the configured domain latency/pulse/page/release timing
      * before returning data so CPU fetches and loads contend with the RCP. */
-    if (m->rom && p >= N64_CART_ROM_BASE) {
-        size_t offset = (size_t)(p - N64_CART_ROM_BASE);
-        if (offset < m->rom->size && size <= m->rom->size - offset) {
-            uint32_t wait = n64_machine_pi_cpu_read_cycles(m, p, size);
-            if (wait) cpu_advance_clock_cycles(c, m, wait);
-        }
-    }
+    uint32_t wait = n64_machine_pi_cpu_access_cycles(m, p, size);
+    if (wait) cpu_advance_clock_cycles(c, m, wait);
     if(size==1){uint8_t x;if(!n64_bus_read8(m,p,&x)){*fault=7;return false;}*v=x;return true;}
     if(size==2){uint16_t x;if(!n64_bus_read16(m,p,&x)){*fault=7;return false;}*v=x;return true;}
     if(size==4){uint32_t x;if(!n64_bus_read32(m,p,&x)){*fault=7;return false;}*v=x;return true;}
@@ -741,6 +736,8 @@ static bool write_mem(N64Cpu *c,N64Machine *m,uint64_t a,unsigned size,uint64_t 
     int tr=translate_address(c,a,true,&p);
     if(tr<=0) { *fault=tr==0?3u:tr==-1?3u:tr==-2?1u:5u; return false; }
     if (cpu_watch_match(c, a, size, true)) { *fault = 23u; return false; }
+    uint32_t pi_wait = n64_machine_pi_cpu_access_cycles(m, p, size);
+    if (pi_wait) cpu_advance_clock_cycles(c, m, pi_wait);
     /* RD_LEN/WR_LEN writes are bus-stalled while both SP DMA queue
      * entries are occupied. Advancing the shared machine timeline also
      * lets the RSP and the active DMA retire work before the CPU retries. */

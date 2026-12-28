@@ -1461,14 +1461,34 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         }
         c->llbit=false; write_rt=true; break;
     }
-    case 0x2f: { /* CACHE: perform address translation even without a modeled cache. */
-        uint32_t physical = 0;
-        int translation = translate_address(c, address, false, &physical);
-        (void)physical;
-        if (translation <= 0) {
+    case 0x2f: { /* CACHE: distinguish index and hit operations. */
+        unsigned cache_op = rt;
+        bool index_operation =
+            cache_op == 0x00u || cache_op == 0x01u ||
+            cache_op == 0x04u || cache_op == 0x05u ||
+            cache_op == 0x08u || cache_op == 0x09u ||
+            cache_op == 0x0cu || cache_op == 0x0du;
+        bool hit_operation =
+            cache_op == 0x10u || cache_op == 0x11u ||
+            cache_op == 0x14u || cache_op == 0x15u ||
+            cache_op == 0x18u || cache_op == 0x19u;
+        if (index_operation) {
+            /* Index operations select a cache line from the virtual index;
+             * they do not perform TLB translation or raise address faults. */
+            uint32_t index = (uint32_t)address & 0x1fffu;
+            (void)index;
+        } else if (hit_operation) {
+            uint32_t physical = 0;
+            int translation = translate_address(c, address, false, &physical);
+            (void)physical;
+            if (translation <= 0) {
+                take_exception = true;
+                exc = translation == 0 || translation == -1 ? 2u : 4u;
+                bad = address;
+            }
+        } else {
             take_exception = true;
-            exc = translation == 0 || translation == -1 ? 2u : 4u;
-            bad = address;
+            exc = 10u;
         }
         break;
     }

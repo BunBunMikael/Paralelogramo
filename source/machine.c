@@ -1323,6 +1323,10 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
                 machine->dpc_command_opcode = (uint8_t)opcode;
                 if (opcode == 0x30u || opcode == 0x33u || opcode == 0x34u)
                     machine->dpc_regs[7] = 1u;
+                if ((opcode >= 0x08u && opcode <= 0x0fu) ||
+                    opcode == 0x24u || opcode == 0x25u ||
+                    opcode == 0x36u)
+                    machine->dpc_regs[6] = 1u;
                 machine->dpc_command_active = true;
             }
 
@@ -1334,10 +1338,6 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
             uint32_t opcode = machine->dpc_command_opcode;
             if (opcode >= 8u) {
                 machine->rdp_commands_processed++;
-                if ((opcode >= 0x08u && opcode <= 0x0fu) ||
-                    opcode == 0x24u || opcode == 0x25u ||
-                    opcode == 0x36u) /* FILL_RECT also enters the pixel pipeline. */
-                    machine->dpc_regs[6] = 1u;
                 if (machine->rdp_backend) {
                     const uint32_t *command =
                         machine->rdp_command_buffer +

@@ -462,6 +462,9 @@ static void write_cp0_register(N64Cpu *c, unsigned rd, uint64_t value, bool wide
     case CP0_PRID:
     case CP0_LLADDR:
         break;
+    case CP0_INDEX:
+        c->cp0[rd] = (uint32_t)value & 0x8000001fu;
+        break;
     case CP0_ENTRYLO0:
     case CP0_ENTRYLO1:
         c->cp0[rd] = value & 0x03ffffffu;

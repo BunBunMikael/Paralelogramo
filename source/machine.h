@@ -122,6 +122,10 @@ typedef struct {
      * completion and SYNC_FULL interrupts retire on the emulated RCP clock. */
     uint64_t dpc_cycles_total;
     uint64_t dpc_cycles_elapsed;
+    uint64_t dpc_command_target_cycles;
+    uint8_t dpc_command_words;
+    uint8_t dpc_command_opcode;
+    bool dpc_command_active;
     uint64_t dpc_sync_target_cycles[256];
     uint16_t dpc_sync_head;
     uint16_t dpc_sync_count;

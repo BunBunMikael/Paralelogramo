@@ -78,45 +78,35 @@ static void sp_mem_write8(N64Machine *m, uint32_t offset, uint8_t value)
 
 #define N64_RDP_QUEUE_CAPACITY 0x8000u
 
+static const uint8_t rdp_command_length[64] = {
+    1,1,1,1,1,1,1,1,4,6,12,14,12,14,20,22,
+    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
+    1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,
+    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
+};
+
 void n64_machine_rdp_flush(N64Machine *m)
 {
-    /* Lengths are in 64-bit RDP words. Most commands occupy one pair;
-     * texture rectangles occupy two pairs and triangles are variable-sized. */
-    static const uint8_t command_length[64] = {
-        1,1,1,1,1,1,1,1,4,6,12,14,12,14,20,22,
-        1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
-        1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,
-        1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
-    };
     if (!m || !m->rdp_command_buffer || (m->dpc_regs[3] & 0x06u))
         return;
 
     uint32_t current = m->dpc_regs[2] & ~7u;
     uint32_t end = m->dpc_regs[1] & ~7u;
-    if (current >= end)
+    if (current >= end) {
+        m->dpc_end_valid = false;
         return;
+    }
 
-    m->dpc_regs[5] = 1u; /* buffer busy */
-    m->dpc_regs[6] = 1u; /* pipe busy */
+    m->dpc_regs[5] = 1u;
+    m->dpc_regs[6] = 1u;
     m->dpc_start_gclk = true;
     m->dpc_ready = false;
 
-    /* Stream large display lists through the bounded queue. The old code
-     * rejected an entire DPC range when it exceeded the queue capacity,
-     * permanently stalling the display list. Retain only an incomplete
-     * trailing command between chunks / DPC_END writes. */
-    while (current < end) {
-        uint32_t free_words = N64_RDP_QUEUE_CAPACITY - m->rdp_queue_size;
-        if (!free_words) {
-            m->dpc_regs[5] = 0;
-            m->dpc_regs[6] = 0;
-            m->dpc_ready = true;
-            return;
-        }
-
+    while (current < end && m->rdp_queue_size < N64_RDP_QUEUE_CAPACITY) {
+        uint32_t free_pairs = N64_RDP_QUEUE_CAPACITY - m->rdp_queue_size;
         uint32_t remaining = (end - current) / 8u;
-        uint32_t copy_words = remaining < free_words ? remaining : free_words;
-        for (uint32_t i = 0; i < copy_words; i++) {
+        uint32_t copy_pairs = remaining < free_pairs ? remaining : free_pairs;
+        for (uint32_t i = 0; i < copy_pairs; i++) {
             uint32_t address = current + i * 8u;
             uint32_t first, second;
             if (m->dpc_regs[3] & 1u) {
@@ -132,84 +122,16 @@ void n64_machine_rdp_flush(N64Machine *m)
             m->rdp_command_buffer[slot] = first;
             m->rdp_command_buffer[slot + 1u] = second;
         }
-        m->rdp_queue_size += copy_words;
-        current += copy_words * 8u;
-
-        uint32_t consumed = 0;
-        while (consumed < m->rdp_queue_size) {
-            uint32_t first = m->rdp_command_buffer[consumed * 2u];
-            uint32_t opcode = (first >> 24) & 0x3fu;
-            uint32_t command_words = command_length[opcode];
-            if (consumed + command_words > m->rdp_queue_size)
-                break;
-
-            if (opcode >= 8u) {
-                m->rdp_commands_processed++;
-                if (m->rdp_backend)
-                    n64_rdp_vulkan_enqueue(
-                        m->rdp_backend, command_words * 2u,
-                        m->rdp_command_buffer + consumed * 2u);
-            }
-            /* RDP opcode 0x29 is SYNC_FULL. SYNC_TILE is 0x28 and
-             * must not signal the DP interrupt: software commonly emits it
-             * between texture and raster operations. The full-sync command
-             * is ordered after all preceding work by the command processor;
-             * wait for its completion before latching MI_INTR_DP. */
-            /* Each 64-bit RDP command word consumes DP pipeline time.
-             * SYNC_FULL records a fence at the end of all preceding work;
-             * the interrupt is raised later by the shared machine scheduler. */
-            if (opcode >= 8u) {
-                /* New work cannot be scheduled in already elapsed idle time. */
-                if (m->dpc_cycles_total < m->dpc_cycles_elapsed)
-                    m->dpc_cycles_total = m->dpc_cycles_elapsed;
-                m->dpc_cycles_total += (uint64_t)command_words * 2u;
-            }
-            if (opcode == 0x29u) {
-                uint16_t tail = (uint16_t)((m->dpc_sync_head +
-                                            m->dpc_sync_count) & 255u);
-                if (m->dpc_sync_count < 256u) {
-                    m->dpc_sync_target_cycles[tail] = m->dpc_cycles_total;
-                    m->dpc_sync_count++;
-                } else {
-                    /* Preserve ordering under pathological command streams:
-                     * coalesce overflow behind the final queued full-sync. */
-                    uint16_t last = (uint16_t)((tail - 1u) & 255u);
-                    m->dpc_sync_target_cycles[last] = m->dpc_cycles_total;
-                }
-            }
-            consumed += command_words;
-        }
-
-        if (consumed) {
-            uint32_t pending = m->rdp_queue_size - consumed;
-            if (pending)
-                memmove(m->rdp_command_buffer,
-                        m->rdp_command_buffer + consumed * 2u,
-                        (size_t)pending * 2u * sizeof(uint32_t));
-            m->rdp_queue_size = pending;
-        }
-
-        /* A full chunk can end in the middle of a long triangle command.
-         * With a 32K-word queue this is only possible if the trailing
-         * command itself is incomplete; the next iteration has no space
-         * only if the queue capacity is smaller than a legal command. */
-        if (m->rdp_queue_size == N64_RDP_QUEUE_CAPACITY) {
-            m->dpc_regs[2] = current;
-            m->dpc_end_valid = true;
-            m->dpc_regs[5] = 0;
-            m->dpc_regs[6] = 0;
-            m->dpc_ready = true;
-            return;
-        }
+        m->rdp_queue_size += copy_pairs;
+        current += copy_pairs * 8u;
     }
 
-    m->rdp_queue_offset = 0;
-    m->dpc_regs[2] = end;
-    m->dpc_end_valid = false;
-    m->dpc_regs[5] = 0;
-    m->dpc_regs[6] = (m->dpc_cycles_total > m->dpc_cycles_elapsed) ? 1u : 0u;
-    m->dpc_regs[7] = 0;
-    m->dpc_ready = (m->dpc_regs[6] == 0u);
+    m->dpc_regs[2] = current;
+    m->dpc_end_valid = current < end;
+    m->dpc_regs[5] = m->rdp_queue_size ? 1u : 0u;
+    m->dpc_regs[6] = m->rdp_queue_size || m->dpc_end_valid ||
+                     m->dpc_command_active ? 1u : 0u;
+    m->dpc_ready = !(m->dpc_regs[5] || m->dpc_regs[6]);
 }
 
 static bool rdram_copy_from_cart(N64Machine *m, uint32_t dram, uint32_t cart,
@@ -1288,25 +1210,82 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
         return;
 
     machine->dpc_cycles_elapsed += cycles;
-    while (machine->dpc_sync_count) {
-        uint16_t head = machine->dpc_sync_head;
-        if (machine->dpc_sync_target_cycles[head] >
-            machine->dpc_cycles_elapsed)
+
+    /* The RDP consumes complete commands from the DPC FIFO on its own
+     * clock. Submission to ParaLLEl-RDP therefore follows emulated DP
+     * progress rather than occurring synchronously at DPC_END. */
+    for (;;) {
+        if (!machine->dpc_command_active) {
+            if (!machine->rdp_queue_size) {
+                if (machine->dpc_end_valid &&
+                    !(machine->dpc_regs[3] & 0x06u)) {
+                    n64_machine_rdp_flush(machine);
+                    if (!machine->rdp_queue_size)
+                        break;
+                } else {
+                    break;
+                }
+            }
+
+            uint32_t first = machine->rdp_command_buffer[0];
+            uint32_t opcode = (first >> 24) & 0x3fu;
+            uint32_t words = rdp_command_length[opcode];
+            if (machine->rdp_queue_size < words)
+                break;
+
+            uint64_t start = machine->dpc_cycles_total;
+            if (start < machine->dpc_cycles_elapsed)
+                start = machine->dpc_cycles_elapsed;
+            machine->dpc_command_target_cycles = start + (uint64_t)words * 2u;
+            machine->dpc_cycles_total = machine->dpc_command_target_cycles;
+            machine->dpc_command_words = (uint8_t)words;
+            machine->dpc_command_opcode = (uint8_t)opcode;
+            machine->dpc_command_active = true;
+        }
+
+        if (machine->dpc_command_target_cycles > machine->dpc_cycles_elapsed)
             break;
 
-        if (machine->rdp_backend)
-            n64_rdp_vulkan_sync_full(machine->rdp_backend);
-        n64_machine_raise_interrupt(machine, N64_MI_INTR_DP);
-        machine->dpc_sync_head = (uint16_t)((head + 1u) & 255u);
-        machine->dpc_sync_count--;
+        uint32_t words = machine->dpc_command_words;
+        uint32_t opcode = machine->dpc_command_opcode;
+        if (opcode >= 8u) {
+            machine->rdp_commands_processed++;
+            if (machine->rdp_backend)
+                n64_rdp_vulkan_enqueue(machine->rdp_backend, words * 2u,
+                                       machine->rdp_command_buffer);
+        }
+
+        /* SYNC_FULL is a real DP completion point. It reaches the backend
+         * only after all earlier FIFO commands have been submitted, and the
+         * MI interrupt is asserted at this command's emulated completion. */
+        if (opcode == 0x29u) {
+            if (machine->rdp_backend)
+                n64_rdp_vulkan_sync_full(machine->rdp_backend);
+            n64_machine_raise_interrupt(machine, N64_MI_INTR_DP);
+        }
+
+        uint32_t remaining = machine->rdp_queue_size - words;
+        if (remaining)
+            memmove(machine->rdp_command_buffer,
+                    machine->rdp_command_buffer + words * 2u,
+                    (size_t)remaining * 2u * sizeof(uint32_t));
+        machine->rdp_queue_size = remaining;
+        machine->rdp_queue_offset = 0;
+        machine->dpc_command_active = false;
+
+        if (machine->dpc_end_valid &&
+            machine->rdp_queue_size < N64_RDP_QUEUE_CAPACITY &&
+            !(machine->dpc_regs[3] & 0x06u))
+            n64_machine_rdp_flush(machine);
     }
 
-    if (!machine->dpc_end_valid &&
-        machine->dpc_cycles_elapsed >= machine->dpc_cycles_total) {
-        machine->dpc_regs[5] = 0;
-        machine->dpc_regs[6] = 0;
-        machine->dpc_ready = true;
-    }
+    bool pending = machine->rdp_queue_size || machine->dpc_end_valid ||
+                   machine->dpc_command_active;
+    machine->dpc_regs[5] = pending ? 1u : 0u;
+    machine->dpc_regs[6] = pending ? 1u : 0u;
+    machine->dpc_ready = !pending;
+    if (!pending)
+        machine->dpc_start_gclk = false;
 }
 
 void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)

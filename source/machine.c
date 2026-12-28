@@ -1352,6 +1352,8 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
         /* SYNC_FULL is a real DP completion point. It reaches the backend
          * only after all earlier FIFO commands have been submitted, and the
          * MI interrupt is asserted at this command's emulated completion. */
+        if (opcode == 0x26u)
+            machine->dpc_regs[7] = 0;
         if (machine->rdp_backend) {
             if (opcode == 0x26u)
                 n64_rdp_vulkan_sync_load(machine->rdp_backend);
@@ -1368,8 +1370,6 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
         machine->rdp_queue_offset =
             (machine->rdp_queue_offset + words) % N64_RDP_QUEUE_CAPACITY;
         machine->rdp_queue_size -= words;
-        if (opcode == 0x30u || opcode == 0x33u || opcode == 0x34u)
-            machine->dpc_regs[7] = 0;
         if (!machine->rdp_queue_size)
             machine->rdp_queue_offset = 0;
         machine->dpc_regs[2] = (machine->dpc_regs[2] + words * 8u) & 0x00fffff8u;

@@ -1033,7 +1033,10 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
                 m->dpc_regs[3] &= ~0x02u; /* Clear FREEZE. */
                 n64_machine_rdp_flush(m);
             }
-            if (value & 0x08u) m->dpc_regs[3] |= 0x02u; /* Set FREEZE. */
+            if (value & 0x08u) {
+                rdp_submit_flush(m);
+                m->dpc_regs[3] |= 0x02u; /* Set FREEZE. */
+            }
             if (value & 0x10u) {
                 m->dpc_regs[3] &= ~0x04u; /* Clear FLUSH and resume queued commands. */
                 n64_machine_rdp_flush(m);
@@ -1297,6 +1300,9 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
 void n64_machine_destroy(N64Machine *machine)
 {
     if (!machine) return;
+    /* Drain completed command packets before the backend's idle/destruction
+     * path so no accepted display-list work remains stranded in host staging. */
+    rdp_submit_flush(machine);
     n64_rdp_vulkan_destroy(machine->rdp_backend);
     machine->rdp_backend = NULL;
     n64_audio_destroy(machine->audio_backend);

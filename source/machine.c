@@ -110,10 +110,13 @@ void n64_machine_rdp_flush(N64Machine *m)
         m->dpc_end_valid = true;
     m->dpc_start_gclk = m->rdp_queue_size || m->dpc_end_valid ||
                         m->dpc_command_active;
-    m->dpc_regs[5] = m->rdp_queue_size ? 1u : 0u;
-    m->dpc_regs[6] = m->rdp_queue_size || m->dpc_end_valid ||
-                     m->dpc_command_active ? 1u : 0u;
-    m->dpc_ready = !(m->dpc_regs[5] || m->dpc_regs[6]);
+    m->dpc_regs[5] = (m->rdp_queue_size || m->dpc_command_active) ? 1u : 0u;
+    m->dpc_regs[6] = m->dpc_command_active &&
+        ((m->dpc_command_opcode >= 0x08u &&
+          m->dpc_command_opcode <= 0x0fu) ||
+         m->dpc_command_opcode == 0x24u ||
+         m->dpc_command_opcode == 0x25u) ? 1u : 0u;
+    m->dpc_ready = m->rdp_queue_size < N64_RDP_QUEUE_CAPACITY;
 }
 
 static bool rdram_copy_from_cart(N64Machine *m, uint32_t dram, uint32_t cart,
@@ -1372,9 +1375,14 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
 
     bool pending = machine->rdp_queue_size || machine->dpc_end_valid ||
                    machine->dpc_command_active;
-    machine->dpc_regs[5] = pending ? 1u : 0u;
-    machine->dpc_regs[6] = pending ? 1u : 0u;
-    machine->dpc_ready = !pending;
+    machine->dpc_regs[5] =
+        (machine->rdp_queue_size || machine->dpc_command_active) ? 1u : 0u;
+    machine->dpc_regs[6] = machine->dpc_command_active &&
+        ((machine->dpc_command_opcode >= 0x08u &&
+          machine->dpc_command_opcode <= 0x0fu) ||
+         machine->dpc_command_opcode == 0x24u ||
+         machine->dpc_command_opcode == 0x25u) ? 1u : 0u;
+    machine->dpc_ready = machine->rdp_queue_size < N64_RDP_QUEUE_CAPACITY;
     if (!pending)
         machine->dpc_start_gclk = false;
 }

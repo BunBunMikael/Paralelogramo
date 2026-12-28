@@ -454,9 +454,6 @@ static void write_cp0_register(N64Cpu *c, unsigned rd, uint64_t value, bool wide
 {
     uint64_t word = sx32((uint32_t)value);
     switch (rd) {
-    case CP0_INDEX:
-        c->cp0[rd] = value & 0x8000003fu;
-        break;
     case CP0_RANDOM:
     case CP0_BADVADDR:
     case CP0_PRID:

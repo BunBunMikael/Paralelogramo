@@ -92,19 +92,28 @@ static void n64_rdp_vulkan_wait_idle(N64RdpVulkan *backend)
     backend->processor->wait_for_timeline(timeline);
 }
 
+/*
+ * ParaLLEl-RDP consumes the display list in submission order and implements
+ * the RDP synchronization opcodes in its own command stream. LOAD/PIPE/TILE
+ * therefore need no host-side idle wait: blocking the Switch CPU here would
+ * serialize otherwise asynchronous GPU work without adding ordering.
+ *
+ * SYNC_FULL remains a host-visible completion point because the machine
+ * raises MI_INTR_DP only after this wait returns.
+ */
 extern "C" void n64_rdp_vulkan_sync_load(void *opaque)
 {
-    n64_rdp_vulkan_wait_idle(static_cast<N64RdpVulkan *>(opaque));
+    (void)opaque;
 }
 
 extern "C" void n64_rdp_vulkan_sync_pipe(void *opaque)
 {
-    n64_rdp_vulkan_wait_idle(static_cast<N64RdpVulkan *>(opaque));
+    (void)opaque;
 }
 
 extern "C" void n64_rdp_vulkan_sync_tile(void *opaque)
 {
-    n64_rdp_vulkan_wait_idle(static_cast<N64RdpVulkan *>(opaque));
+    (void)opaque;
 }
 
 extern "C" void n64_rdp_vulkan_sync_full(void *opaque)

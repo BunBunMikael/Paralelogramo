@@ -507,8 +507,11 @@ static void write_cp0_register(N64Cpu *c, unsigned rd, uint64_t value, bool wide
         break;
     case CP0_EPC:
     case CP0_ERROREPC:
-        /* Exception return addresses are word aligned. */
-        c->cp0[rd] = (uint32_t)value & 0xfffffffcu;
+        /* MTC0 writes a sign-extended word, while DMTC0 can install a
+         * full 64-bit exception-return address. ERET consumes the full
+         * architectural address, including the sign-extended KSEG region. */
+        c->cp0[rd] = wide ? (value & ~3ull)
+                          : sx32((uint32_t)value & 0xfffffffcu);
         break;
     case CP0_XCONTEXT:
         /* BadVPN2 is read-only; software may update PTEBase only. */

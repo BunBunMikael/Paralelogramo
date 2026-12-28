@@ -1256,12 +1256,12 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
     if (!machine || !cycles)
         return;
 
-    machine->dpc_cycles_elapsed += (uint64_t)cycles * 2u;
-
-    /* FREEZE and FLUSH suspend command consumption without losing the
-     * already fetched FIFO contents or the current command's DP deadline. */
+    /* FREEZE and FLUSH stop the DP clock itself. Preserve both FIFO
+     * contents and an in-flight command's remaining execution time. */
     if (machine->dpc_regs[3] & 0x06u)
         return;
+
+    machine->dpc_cycles_elapsed += (uint64_t)cycles * 2u;
 
     /* The RDP consumes complete commands from the DPC FIFO on its own
      * clock. Submission to ParaLLEl-RDP therefore follows emulated DP

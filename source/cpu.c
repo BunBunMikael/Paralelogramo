@@ -1002,6 +1002,24 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
     case 0x05: c->delay_slot=true; c->branch_pc=old_pc; if (a!=b) c->next_pc=branch_target(c->pc,simm); break;
     case 0x06: c->delay_slot=true; c->branch_pc=old_pc; if ((int64_t)a<=0) c->next_pc=branch_target(c->pc,simm); break;
     case 0x07: c->delay_slot=true; c->branch_pc=old_pc; if ((int64_t)a>0) c->next_pc=branch_target(c->pc,simm); break;
+    /* Branch-likely instructions annul the delay slot when not taken. */
+    case 0x14: /* BEQL */
+    case 0x15: /* BNEL */
+    case 0x16: /* BLEZL */
+    case 0x17: { /* BGTZL */
+        bool taken = op == 0x14 ? a == b :
+                     op == 0x15 ? a != b :
+                     op == 0x16 ? (int64_t)a <= 0 :
+                                  (int64_t)a > 0;
+        if (taken) {
+            c->delay_slot = true;
+            c->branch_pc = old_pc;
+            c->next_pc = branch_target(c->pc, simm);
+        } else {
+            c->pc += 4u;
+        }
+        break;
+    }
     case 0x08: { int32_t z; if (__builtin_add_overflow((int32_t)a,(int32_t)simm,&z)) {take_exception=true;exc=12;} else {result=sx32(z);write_rt=true;} break; }
     case 0x09: result=sx32((uint32_t)a+(uint32_t)simm); write_rt=true; break;
     case 0x0a: result=(int64_t)a<simm; write_rt=true; break;

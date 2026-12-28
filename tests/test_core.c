@@ -114,13 +114,13 @@ static void test_machine_bus_and_mi(void)
     assert(machine.pi_dma.active);
     n64_machine_advance_cycles(&machine, (uint32_t)machine.pi_dma.cycles_remaining + 1u);
     assert(n64_bus_read32(&machine, N64_SRAM_BASE, &save_word) && save_word == 0xa1b2c3d4u);
-    assert(n64_bus_write32(&machine, 0x80000204u, 0x55667788u));
+    assert(n64_bus_write32(&machine, N64_SRAM_BASE + 4u, 0x55667788u));
     assert(n64_bus_write32(&machine, 0x04600000u, 0x204u));
     assert(n64_bus_write32(&machine, 0x04600004u, N64_SRAM_BASE + 4u));
-    assert(n64_bus_write32(&machine, 0x0460000cu, 3u));
+    assert(n64_bus_write32(&machine, 0x04600008u, 3u));
     assert(machine.pi_dma.active);
     n64_machine_advance_cycles(&machine, (uint32_t)machine.pi_dma.cycles_remaining + 1u);
-    assert(n64_bus_read32(&machine, N64_SRAM_BASE + 4u, &save_word) && save_word == 0x55667788u);
+    assert(n64_bus_read32(&machine, 0x80000204u, &save_word) && save_word == 0x55667788u);
     assert(n64_bus_read32(&machine, 0x04300000u, &word) && word == 0x80u);
     assert(n64_bus_read32(&machine, 0x04300004u, &word) && word == 0x01010101u);
     assert(n64_bus_write32(&machine, 0x0430000cu, 0x00000002u));

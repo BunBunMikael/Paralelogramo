@@ -1593,6 +1593,13 @@ bool n64_bus_read16(N64Machine *machine, uint32_t address, uint16_t *value)
         *value = load_be16(machine->rdram + physical);
         return true;
     }
+    if (machine->rom && physical >= N64_CART_ROM_BASE) {
+        size_t offset = (size_t)(physical - N64_CART_ROM_BASE);
+        if (machine->rom->size >= 2u && offset <= machine->rom->size - 2u) {
+            *value = load_be16(machine->rom->data + offset);
+            return true;
+        }
+    }
     uint8_t a, b;
     if (!value || !n64_bus_read8(machine, address, &a) ||
         !n64_bus_read8(machine, address + 1u, &b)) return false;
@@ -1608,6 +1615,14 @@ bool n64_bus_read64(N64Machine *machine, uint32_t address, uint64_t *value)
         *value = ((uint64_t)load_be32(machine->rdram + physical) << 32) |
                  load_be32(machine->rdram + physical + 4u);
         return true;
+    }
+    if (machine->rom && physical >= N64_CART_ROM_BASE) {
+        size_t offset = (size_t)(physical - N64_CART_ROM_BASE);
+        if (machine->rom->size >= 8u && offset <= machine->rom->size - 8u) {
+            *value = ((uint64_t)load_be32(machine->rom->data + offset) << 32) |
+                     load_be32(machine->rom->data + offset + 4u);
+            return true;
+        }
     }
     uint32_t hi, lo;
     if (!value || !n64_bus_read32(machine, address, &hi) ||

@@ -122,6 +122,8 @@ typedef struct {
     uint32_t dpc_regs[8];
     uint32_t dpc_fetch_address;
     uint32_t *rdp_command_buffer;
+    uint32_t *rdp_submit_buffer;
+    uint32_t rdp_submit_size;
     void *rdp_backend;
     void *audio_backend;
     uint32_t rdp_queue_size;

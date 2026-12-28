@@ -77,6 +77,37 @@ static void sp_mem_write8(N64Machine *m, uint32_t offset, uint8_t value)
 
 
 #define N64_RDP_QUEUE_CAPACITY 0x8000u
+#define N64_RDP_SUBMIT_CAPACITY 0x10000u
+
+static void rdp_submit_flush(N64Machine *m)
+{
+    if (!m || !m->rdp_submit_size)
+        return;
+    if (m->rdp_backend)
+        n64_rdp_vulkan_enqueue(m->rdp_backend, m->rdp_submit_size,
+                               m->rdp_submit_buffer);
+    m->rdp_submit_size = 0;
+}
+
+static void rdp_submit_command(N64Machine *m, uint32_t words)
+{
+    if (!m || !m->rdp_backend || !words)
+        return;
+    uint32_t count = words * 2u;
+    if (count > N64_RDP_SUBMIT_CAPACITY)
+        return;
+    if (m->rdp_submit_size + count > N64_RDP_SUBMIT_CAPACITY)
+        rdp_submit_flush(m);
+
+    uint32_t source = m->rdp_queue_offset * 2u;
+    for (uint32_t i = 0; i < count; i++)
+        m->rdp_submit_buffer[m->rdp_submit_size + i] =
+            m->rdp_command_buffer[(source + i) %
+                                  (N64_RDP_QUEUE_CAPACITY * 2u)];
+    m->rdp_submit_size += count;
+    if (m->rdp_submit_size == N64_RDP_SUBMIT_CAPACITY)
+        rdp_submit_flush(m);
+}
 
 static const uint8_t rdp_command_length[64] = {
     1,1,1,1,1,1,1,1,4,6,12,14,12,14,20,22,
@@ -1007,7 +1038,10 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
                 m->dpc_regs[3] &= ~0x04u; /* Clear FLUSH and resume queued commands. */
                 n64_machine_rdp_flush(m);
             }
-            if (value & 0x20u) m->dpc_regs[3] |= 0x04u; /* Set FLUSH. */
+            if (value & 0x20u) {
+                rdp_submit_flush(m);
+                m->dpc_regs[3] |= 0x04u; /* Set FLUSH. */
+            }
             if (value & 0x40u) m->dpc_regs[7] = 0;
             if (value & 0x80u) m->dpc_regs[6] = 0;
             if (value & 0x100u) m->dpc_regs[5] = 0;
@@ -1214,11 +1248,14 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
     if (machine->rdram)
         memset(machine->rdram, 0, N64_RDRAM_EXPANDED_SIZE);
     machine->rdp_command_buffer = calloc(0x10000u, sizeof(uint32_t));
+    machine->rdp_submit_buffer = calloc(N64_RDP_SUBMIT_CAPACITY, sizeof(uint32_t));
     machine->rdram_write_version_count = N64_RDRAM_EXPANDED_SIZE / N64_RDRAM_RESERVATION_GRANULE;
     machine->rdram_write_versions = calloc(machine->rdram_write_version_count, sizeof(uint32_t));
-    if (!machine->rdram || !machine->rdp_command_buffer || !machine->rdram_write_versions) {
+    if (!machine->rdram || !machine->rdp_command_buffer ||
+        !machine->rdp_submit_buffer || !machine->rdram_write_versions) {
         free(machine->rdram);
         free(machine->rdp_command_buffer);
+        free(machine->rdp_submit_buffer);
         free(machine->rdram_write_versions);
         memset(machine, 0, sizeof(*machine));
         return false;
@@ -1266,6 +1303,7 @@ void n64_machine_destroy(N64Machine *machine)
     machine->audio_backend = NULL;
     free(machine->rdram);
     free(machine->rdp_command_buffer);
+    free(machine->rdp_submit_buffer);
     free(machine->rdram_write_versions);
     memset(machine, 0, sizeof(*machine));
 }
@@ -1427,26 +1465,16 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
         uint32_t opcode = machine->dpc_command_opcode;
         if (opcode >= 8u) {
             machine->rdp_commands_processed++;
-            if (machine->rdp_backend) {
-                const uint32_t *command = machine->rdp_command_buffer +
-                    machine->rdp_queue_offset * 2u;
-                uint32_t wrapped[44];
-                if (machine->rdp_queue_offset + words >
-                    N64_RDP_QUEUE_CAPACITY) {
-                    for (uint32_t i = 0; i < words * 2u; i++)
-                        wrapped[i] = machine->rdp_command_buffer[
-                            ((machine->rdp_queue_offset * 2u + i) %
-                             (N64_RDP_QUEUE_CAPACITY * 2u))];
-                    command = wrapped;
-                }
-                n64_rdp_vulkan_enqueue(machine->rdp_backend,
-                                       words * 2u, command);
-            }
+            rdp_submit_command(machine, words);
         }
 
         if (opcode == 0x26u)
             machine->dpc_regs[7] = 0;
         if (machine->rdp_backend) {
+            /* Preserve the command stream's synchronization boundaries while
+             * amortizing host enqueue overhead across ordinary RDP packets. */
+            if (opcode >= 0x26u && opcode <= 0x29u)
+                rdp_submit_flush(machine);
             if (opcode == 0x26u)
                 n64_rdp_vulkan_sync_load(machine->rdp_backend);
             else if (opcode == 0x27u)
@@ -1479,8 +1507,12 @@ static void dpc_advance(N64Machine *machine, uint32_t cycles)
         (machine->rdp_queue_size || machine->dpc_command_active) ? 1u : 0u;
     machine->dpc_ready =
         machine->rdp_queue_size < N64_RDP_QUEUE_CAPACITY;
-    if (!pending)
+    if (!pending) {
         machine->dpc_start_gclk = false;
+        /* A completed display-list burst is a natural submission boundary:
+         * all packets are handed to ParaLLEl-RDP before the next scanout. */
+        rdp_submit_flush(machine);
+    }
 }
 void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
 {

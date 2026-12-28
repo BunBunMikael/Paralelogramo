@@ -913,7 +913,12 @@ bool n64_cpu_step(N64Cpu *c, N64Machine *m)
         case 0x0d: take_exception=true; exc=9; break;
         case 0x0a: if (b == 0u) { result = a; write_rd = true; } break;
         case 0x0b: if (b != 0u) { result = a; write_rd = true; } break;
-        case 0x0f: break; /* SYNC is a no-op on the single-core scheduler. */
+        case 0x0f:
+            /* SYNC orders prior RDRAM/device-visible accesses before later
+             * operations, including work consumed by asynchronous RDP/RSP
+             * execution contexts. */
+            __atomic_thread_fence(__ATOMIC_SEQ_CST);
+            break;
         case 0x10: result=c->hi; write_rd=true; break;
         case 0x11: c->hi=a; break;
         case 0x12: result=c->lo; write_rd=true; break;

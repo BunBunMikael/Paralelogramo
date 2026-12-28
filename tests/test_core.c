@@ -92,6 +92,11 @@ static void test_machine_bus_and_mi(void)
     uint32_t word = 0;
     assert(n64_bus_read32(&machine, 0xa0000000u, &word));
     assert(word == 0x12345678u);
+    /* Expansion Pak RAM is visible through both cached and uncached aliases. */
+    assert(n64_bus_write32(&machine, 0x80400000u, 0x89abcdefu));
+    assert(n64_bus_read32(&machine, 0xa0400000u, &word));
+    assert(word == 0x89abcdefu);
+    assert(machine.rdram_write_versions[0x400000u / N64_RDRAM_RESERVATION_GRANULE] != 0u);
     assert(n64_bus_read32(&machine, N64_CART_ROM_BASE, &word));
     assert(word == 0x80371240u);
     assert(n64_bus_read32(&machine, 0xb0000000u, &word));

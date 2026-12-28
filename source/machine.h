@@ -125,6 +125,7 @@ typedef struct {
     uint64_t dpc_cycles_elapsed;
     uint64_t dpc_command_target_cycles;
     uint8_t dpc_clock_remainder;
+    uint8_t dpc_exec_remainder;
     uint8_t dpc_command_words;
     uint8_t dpc_command_opcode;
     bool dpc_command_active;

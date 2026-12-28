@@ -420,8 +420,6 @@ static void pif_run_joybus(N64Machine *m)
                 }
                 valid = true;
             }
-        }
-
         } else if (channel == 4 && send_len >= 1u) {
             /* Cartridge EEPROM is Joybus channel 4, independent of the
              * four controller ports. Model a 16-Kbit device (256 blocks). */

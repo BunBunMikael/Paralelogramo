@@ -422,6 +422,32 @@ static void pif_run_joybus(N64Machine *m)
             }
         }
 
+        } else if (channel == 4 && send_len >= 1u) {
+            /* Cartridge EEPROM is Joybus channel 4, independent of the
+             * four controller ports. Model a 16-Kbit device (256 blocks). */
+            if ((command == 0x00u || command == 0xffu) && recv_len >= 3u) {
+                m->pif_ram[output + 0u] = 0x00u;
+                m->pif_ram[output + 1u] = 0xc0u;
+                m->pif_ram[output + 2u] = m->eeprom_busy_cycles ? 0x80u : 0x00u;
+                valid = true;
+            } else if (command == 0x04u && send_len >= 2u && recv_len >= 8u) {
+                unsigned address = (unsigned)m->pif_ram[input + 1u] * 8u;
+                if (m->eeprom_busy_cycles)
+                    memset(m->pif_ram + output, 0xff, 8u);
+                else
+                    memcpy(m->pif_ram + output, m->eeprom + address, 8u);
+                valid = true;
+            } else if (command == 0x05u && send_len >= 10u && recv_len >= 1u) {
+                m->pif_ram[output] = m->eeprom_busy_cycles ? 0x80u : 0x00u;
+                if (!m->eeprom_busy_cycles) {
+                    unsigned address = (unsigned)m->pif_ram[input + 1u] * 8u;
+                    memcpy(m->eeprom + address, m->pif_ram + input + 2u, 8u);
+                    m->eeprom_busy_cycles = N64_EEPROM_WRITE_CYCLES;
+                }
+                valid = true;
+            }
+        }
+
         if (!valid)
             m->pif_ram[recv_header] = (uint8_t)(0x80u | recv);
     }
@@ -1208,6 +1234,7 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
     }
     machine->rom = rom;
     memset(machine->sram, 0xff, sizeof(machine->sram));
+    memset(machine->eeprom, 0xff, sizeof(machine->eeprom));
     detect_cic(machine,rom);
     uint8_t country = rom->country_code;
     bool pal_timing = country == 'D' || country == 'F' || country == 'I' ||
@@ -1505,6 +1532,12 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
 
         machine->cycles += step;
         machine->vi_cycle_accumulator += step;
+        if (machine->eeprom_busy_cycles) {
+            if (machine->eeprom_busy_cycles <= step)
+                machine->eeprom_busy_cycles = 0;
+            else
+                machine->eeprom_busy_cycles -= step;
+        }
         dpc_advance(machine, step);
 
         /* The RSP runs at two thirds of the VR4300 clock. Keep its fractional

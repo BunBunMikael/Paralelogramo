@@ -10,6 +10,8 @@
 #define N64_RDRAM_EXPANDED_SIZE (8u * 1024u * 1024u)
 #define N64_SRAM_BASE 0x08000000u
 #define N64_SRAM_SIZE (32u * 1024u)
+#define N64_EEPROM_SIZE 2048u
+#define N64_EEPROM_WRITE_CYCLES 562500u
 #define N64_CART_ROM_BASE 0x10000000u
 #define N64_SP_MEM_SIZE 0x2000u
 #define N64_SP_REG_BASE 0x04040000u
@@ -100,6 +102,8 @@ typedef struct {
     size_t rdram_write_version_count;
     const RomImage *rom;
     uint8_t sram[N64_SRAM_SIZE];
+    uint8_t eeprom[N64_EEPROM_SIZE];
+    uint32_t eeprom_busy_cycles;
 
     uint32_t mi_mode;
     uint32_t mi_intr;

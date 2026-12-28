@@ -154,20 +154,20 @@ static void sp_dma_transfer_block(N64Machine *m, N64SpDma *dma)
     uint32_t bank_base = mem & 0x1000u;
     uint32_t row_dram = dram & rdram_mask;
 
-    for (uint32_t i = 0; i < 8u; i++) {
-        uint32_t local = bank_base | ((mem + i) & 0x0fffu);
-        uint32_t main = (row_dram + i) & rdram_mask;
-        if (dma->dram_to_sp) sp_mem_write8(m, local, m->rdram[main]);
-        else m->rdram[main] = sp_mem_read8(m, local);
-    }
-
-    if (!dma->dram_to_sp) {
-        if (row_dram <= m->rdram_size - 8u) mark_rdram_write(m, row_dram, 8u);
-        else {
-            size_t first = m->rdram_size - row_dram;
-            mark_rdram_write(m, row_dram, first);
-            mark_rdram_write(m, 0, 8u - first);
-        }
+    /* SP DMA transfers one aligned 64-bit beat. Keep the transfer in two
+     * native word operations instead of eight byte-swizzled accesses; the
+     * word representation of sp_mem is already big-endian logical order. */
+    uint32_t local0 = bank_base | (mem & 0x0ffcu);
+    uint32_t local1 = bank_base | ((mem + 4u) & 0x0ffcu);
+    uint32_t main0 = row_dram;
+    uint32_t main1 = (row_dram + 4u) & rdram_mask;
+    if (dma->dram_to_sp) {
+        m->sp_mem[local0 >> 2] = load_be32(m->rdram + main0);
+        m->sp_mem[local1 >> 2] = load_be32(m->rdram + main1);
+    } else {
+        store_be32(m->rdram + main0, m->sp_mem[local0 >> 2]);
+        store_be32(m->rdram + main1, m->sp_mem[local1 >> 2]);
+        mark_rdram_write(m, row_dram, 8u);
     }
 
     dma->blocks_transferred++;

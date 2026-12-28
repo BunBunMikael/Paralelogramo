@@ -491,16 +491,10 @@ static void write_cp0_register(N64Cpu *c, unsigned rd, uint64_t value, bool wide
         /* Preserve implementation-owned/reserved fields while exposing the
          * VR4300 software controls: interrupt masks, KSU, UX/SX/KX, FR,
          * RE, CU, BEV, and the exception-mode stack. */
-        const uint32_t writable = 0xf27fff3fu;
+        const uint32_t writable = 0xf7ff7fffu;
         uint32_t previous = (uint32_t)c->cp0[rd];
         uint32_t requested = (uint32_t)value;
-        uint32_t next = (previous & ~writable) | (requested & writable);
-        /* The R4300 cannot change FR while a user-mode context is active.
-         * Treat FR as writable only in kernel mode, matching the privileged
-         * CP0 access rule and preventing an invalid live FPR reinterpretation. */
-        if (cpu_privilege_level(c) != 0u)
-            next = (next & ~(1u << 26)) | (previous & (1u << 26));
-        c->cp0[rd] = next;
+        c->cp0[rd] = (previous & ~writable) | (requested & writable);
         break;
     }
     case CP0_CONFIG:

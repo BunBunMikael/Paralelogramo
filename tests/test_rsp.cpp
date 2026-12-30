@@ -293,7 +293,7 @@ int main()
     machine.sp_mem[imem + 4] = i_type(0x09, 0, 9, 99); /* Skipped. */
     machine.sp_mem[imem + 5] = i_type(0x09, 0, 8, 0);
     machine.sp_mem[imem + 6] = (0x12u << 26) | (6u << 21) | (8u << 16) | (1u << 11); /* Clear VCC. */
-    machine.sp_mem[imem + 7] = (0x12u << 26) | (8u << 21) | (2u << 16) | 2u; /* BC2TL not taken. */
+    machine.sp_mem[imem + 7] = (0x12u << 26) | (8u << 21) | (3u << 16) | 2u; /* BC2TL not taken. */
     machine.sp_mem[imem + 8] = i_type(0x09, 0, 10, 99); /* Annulled. */
     machine.sp_mem[imem + 9] = i_type(0x2b, 0, 9, 0);
     machine.sp_mem[imem + 10] = i_type(0x2b, 0, 10, 4);

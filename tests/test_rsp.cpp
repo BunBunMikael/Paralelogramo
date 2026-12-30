@@ -279,6 +279,32 @@ int main()
     assert(n64_bus_read32(&machine, 0x0400000cu, &value) && value == 5u);
 
     n64_rsp_reset();
+    memset(machine.sp_mem, 0, sizeof(machine.sp_mem));
+    machine.sp_regs[4] = 0;
+    machine.sp_task_pending = true;
+    machine.sp_pc = 0;
+    /* COP2 condition branches use VCC and preserve normal delay-slot rules.
+     * CTC2 writes VCC[0], BC2T takes the branch, then BC2TL annuls its slot
+     * after VCC is cleared. */
+    machine.sp_mem[imem + 0] = i_type(0x09, 0, 8, 1);
+    machine.sp_mem[imem + 1] = (0x12u << 26) | (6u << 21) | (8u << 16) | (1u << 11); /* CTC2 VCC. */
+    machine.sp_mem[imem + 2] = (0x12u << 26) | (8u << 21) | (1u << 16) | 2u; /* BC2T -> PC 20. */
+    machine.sp_mem[imem + 3] = i_type(0x09, 0, 9, 7);  /* Taken delay slot. */
+    machine.sp_mem[imem + 4] = i_type(0x09, 0, 9, 99); /* Skipped. */
+    machine.sp_mem[imem + 5] = i_type(0x09, 0, 8, 0);
+    machine.sp_mem[imem + 6] = (0x12u << 26) | (6u << 21) | (8u << 16) | (1u << 11); /* Clear VCC. */
+    machine.sp_mem[imem + 7] = (0x12u << 26) | (8u << 21) | (2u << 16) | 2u; /* BC2TL not taken. */
+    machine.sp_mem[imem + 8] = i_type(0x09, 0, 10, 99); /* Annulled. */
+    machine.sp_mem[imem + 9] = i_type(0x2b, 0, 9, 0);
+    machine.sp_mem[imem + 10] = i_type(0x2b, 0, 10, 4);
+    machine.sp_mem[imem + 11] = 0x0000000du;
+    for (unsigned i = 0; i < 20 && !(machine.sp_regs[4] & 1u); i++)
+        n64_rsp_run_pending(&machine, 1u);
+    assert((machine.sp_regs[4] & 0x03u) == 0x03u);
+    assert(n64_bus_read32(&machine, 0x04000000u, &value) && value == 7u);
+    assert(n64_bus_read32(&machine, 0x04000004u, &value) && value == 0u);
+
+    n64_rsp_reset();
     free(machine.rdram);
     return 0;
 }

@@ -259,7 +259,7 @@ static bool execute_one(N64Machine *machine)
                  * vector-condition flag. Unlike a scalar COP1 condition,
                  * VCC is a lane mask; the architectural branch condition
                  * is the low condition bit exposed by CFC2. */
-                bool condition = (rsp_state.cp2.flags[RSP::RSP_VCC].e[0] & 1u) != 0;
+                bool condition = rsp_state.cp2.flags[RSP::RSP_VCC].e[8] != 0;
                 bool likely = (rt & 2u) != 0;
                 bool truth = (rt & 1u) != 0;
                 if (condition == truth) {

@@ -1272,12 +1272,14 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
     if (!machine || !rom || !rom->data || !rom->size)
         return false;
     memset(machine, 0, sizeof(*machine));
-    machine->rdram = aligned_alloc(65536u, N64_RDRAM_EXPANDED_SIZE);
+    /* The base console has 4 MiB of RDRAM. Do not expose Expansion Pak
+     * address space until the expansion hardware is actually implemented. */
+    machine->rdram = aligned_alloc(65536u, N64_RDRAM_BASE_SIZE);
     if (machine->rdram)
-        memset(machine->rdram, 0, N64_RDRAM_EXPANDED_SIZE);
+        memset(machine->rdram, 0, N64_RDRAM_BASE_SIZE);
     machine->rdp_command_buffer = calloc(0x10000u, sizeof(uint32_t));
     machine->rdp_submit_buffer = calloc(N64_RDP_SUBMIT_CAPACITY, sizeof(uint32_t));
-    machine->rdram_write_version_count = N64_RDRAM_EXPANDED_SIZE / N64_RDRAM_RESERVATION_GRANULE;
+    machine->rdram_write_version_count = N64_RDRAM_BASE_SIZE / N64_RDRAM_RESERVATION_GRANULE;
     machine->rdram_write_versions = calloc(machine->rdram_write_version_count, sizeof(uint32_t));
     if (!machine->rdram || !machine->rdp_command_buffer ||
         !machine->rdp_submit_buffer || !machine->rdram_write_versions) {
@@ -1288,12 +1290,16 @@ bool n64_machine_init(N64Machine *machine, const RomImage *rom)
         memset(machine, 0, sizeof(*machine));
         return false;
     }
-    machine->rdram_size = N64_RDRAM_EXPANDED_SIZE;
-    machine->rdram_present_mask=0x0fu;
-    for(unsigned i=0;i<4;i++) {
-        machine->rdram_regs[i][0]=0xb4190010u;
-        machine->rdram_regs[i][2]=0x23u;
-        machine->rdram_regs[i][9]=0x00000500u;
+    machine->rdram_size = N64_RDRAM_BASE_SIZE;
+    /* Two 2 MiB RDRAM devices provide the base 4 MiB configuration.
+     * The other two device slots remain absent until Expansion Pak support. */
+    machine->rdram_present_mask = 0x03u;
+    for (unsigned i = 0; i < 4u; i++) {
+        if (!(machine->rdram_present_mask & (1u << i)))
+            continue;
+        machine->rdram_regs[i][0] = 0xb4190010u;
+        machine->rdram_regs[i][2] = 0x23u;
+        machine->rdram_regs[i][9] = 0x00000500u;
     }
     machine->rom = rom;
     memset(machine->sram, 0xff, sizeof(machine->sram));

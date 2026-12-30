@@ -87,16 +87,15 @@ static void test_machine_bus_and_mi(void)
 
     N64Machine machine = {0};
     assert(n64_machine_init(&machine, &rom));
-    assert(machine.rdram_size == N64_RDRAM_EXPANDED_SIZE);
+    assert(machine.rdram_size == N64_RDRAM_BASE_SIZE);
     assert(n64_bus_write32(&machine, 0x80000000u, 0x12345678u));
     uint32_t word = 0;
     assert(n64_bus_read32(&machine, 0xa0000000u, &word));
     assert(word == 0x12345678u);
-    /* Expansion Pak RAM is visible through both cached and uncached aliases. */
-    assert(n64_bus_write32(&machine, 0x80400000u, 0x89abcdefu));
-    assert(n64_bus_read32(&machine, 0xa0400000u, &word));
-    assert(word == 0x89abcdefu);
-    assert(machine.rdram_write_versions[0x400000u / N64_RDRAM_RESERVATION_GRANULE] != 0u);
+    /* Expansion Pak space must remain unmapped until its hardware is present. */
+    assert(!n64_bus_write32(&machine, 0x80400000u, 0x89abcdefu));
+    assert(!n64_bus_read32(&machine, 0xa0400000u, &word));
+    assert(machine.rdram_present_mask == 0x03u);
     assert(n64_bus_read32(&machine, N64_CART_ROM_BASE, &word));
     assert(word == 0x80371240u);
     assert(n64_bus_read32(&machine, 0xb0000000u, &word));

@@ -1589,6 +1589,16 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
         }
         dpc_advance(machine, step);
 
+        /*
+         * Complete SP DMA beats at the end of this RCP interval before
+         * allowing the RSP to consume its instruction budget. The scheduler
+         * already splits at each two-cycle beat boundary; running the RSP
+         * first made it observe the previous IMEM/DMEM contents for one extra
+         * instruction, breaking freshly uploaded libdragon microcode.
+         */
+        if (machine->sp_dma_count)
+            sp_dma_advance(machine, step);
+
         /* The RSP runs at two thirds of the VR4300 clock. Keep its fractional
          * clock phase across scheduler slices and execute tasks on the shared
          * machine timeline, rather than waiting for the frontend to poll it. */
@@ -1615,8 +1625,6 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
                 si_complete_dma(machine, dram_to_pif);
             } else machine->si_dma.cycles_remaining -= step;
         }
-        if (machine->sp_dma_count) sp_dma_advance(machine, step);
-
         if (machine->ai_dma_count) {
             N64AiDma *dma = &machine->ai_dma[machine->ai_dma_head];
             if (dma->cycles_remaining <= step) {

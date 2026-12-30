@@ -1858,6 +1858,38 @@ static void test_sp_task_control_registers(void)
 }
 
 
+static void test_rsp_observes_completed_imem_dma_beat(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    /*
+     * Upload an RSP BREAK instruction to IMEM and release the initially
+     * halted SP. The first RSP instruction slot coincides with the final
+     * DMA beat; that beat must become visible before the RSP fetches PC 0.
+     */
+    assert(n64_bus_write32(&machine, 0x100u, 0x0000000du));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE, 0x1000u));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 4u, 0x100u));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 8u, 7u));
+    assert(machine.sp_dma_count == 1u);
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 0x10u, 1u));
+    n64_machine_advance_cycles(&machine, 2u);
+
+    assert(machine.sp_dma_count == 0u);
+    assert(machine.sp_mem[0x1000u / 4u] == 0x0000000du);
+    assert((machine.sp_regs[4] & 0x03u) == 0x03u);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_sp_dma_invalidates_ll_reservation(void)
 {
     uint8_t rom_bytes[0x1004] = {0x80, 0x37, 0x12, 0x40};
@@ -2241,6 +2273,7 @@ int main(void)
     test_rsp_shared_machine_clock();
     test_sp_task_control_registers();
     test_sp_dma_invalidates_ll_reservation();
+    test_rsp_observes_completed_imem_dma_beat();
     test_sp_dma_wraps_local_memory_bank();
     test_rdp_sync_full_command();
     test_vi_line_counter_and_interrupt();

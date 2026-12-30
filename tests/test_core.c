@@ -1868,34 +1868,39 @@ static void test_rsp_dma_full_stall_retries_rd_len(void)
     N64Machine machine = {0};
     assert(n64_machine_init(&machine, &rom));
 
-    /* Two 16-byte DMEM uploads occupy both SP DMA queue entries. */
+    /* A 32-byte and a 16-byte transfer occupy both SP DMA queue entries. */
     for (unsigned i = 0; i < 0x30u; i += 4u)
         assert(n64_bus_write32(&machine, 0x100u + i, 0x11110000u + i));
     assert(n64_bus_write32(&machine, N64_SP_REG_BASE, 0x0000u));
     assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 4u, 0x0100u));
-    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 8u, 15u));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 8u, 31u));
     assert(n64_bus_write32(&machine, N64_SP_REG_BASE, 0x0010u));
-    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 4u, 0x0110u));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 4u, 0x0140u));
     assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 8u, 15u));
     assert(machine.sp_dma_count == 2u);
 
     /*
-     * ADDIU r8, r0, 15; MTC0 r8, RD_LEN; BREAK. MTC0 must remain on
-     * its instruction until the first descriptor frees a queue slot, then
-     * submit the third transfer rather than dropping the write.
+     * ADDIU r8, r0, 15; MTC0 r8, RD_LEN; BREAK. The MTC0 remains at PC 4
+     * while DMA_FULL is asserted. Once the first descriptor completes, the
+     * same instruction is retried and the third descriptor enters the FIFO.
      */
     machine.sp_mem[0x1000u / 4u] = (0x09u << 26) | (8u << 16) | 15u;
     machine.sp_mem[0x1004u / 4u] = (0x10u << 26) | (4u << 21) |
                                    (8u << 16) | (2u << 11);
     machine.sp_mem[0x1008u / 4u] = 0x0000000du;
     assert(n64_bus_write32(&machine, N64_SP_REG_BASE, 0x0020u));
-    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 4u, 0x0120u));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 4u, 0x0160u));
     assert(n64_bus_write32(&machine, 0x04080000u, 0u));
     assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 0x10u, 1u));
 
-    n64_machine_advance_cycles(&machine, 8u);
-    assert(machine.sp_dma_count == 1u);
-    assert(machine.sp_dma_queue[machine.sp_dma_head].sp_address == 0x0020u);
+    n64_machine_advance_cycles(&machine, 4u);
+    assert(machine.sp_dma_count == 2u);
+    assert(machine.sp_pc == 4u);
+    assert((machine.sp_regs[4] & 0x08u) != 0u);
+
+    n64_machine_advance_cycles(&machine, 6u);
+    assert(machine.sp_dma_count == 2u);
+    assert(machine.sp_dma_queue[machine.sp_dma_head].sp_address == 0x0010u);
     assert(machine.sp_regs[4] & 0x02u); /* RSP BREAK retired normally. */
 
     n64_machine_destroy(&machine);

@@ -1893,7 +1893,7 @@ static void test_rsp_dma_full_stall_retries_rd_len(void)
     assert(n64_bus_write32(&machine, 0x04080000u, 0u));
     assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 0x10u, 1u));
 
-    n64_machine_advance_cycles(&machine, 9u);
+    n64_machine_advance_cycles(&machine, 8u);
     assert(machine.sp_dma_count == 1u);
     assert(machine.sp_dma_queue[machine.sp_dma_head].sp_address == 0x0020u);
     assert(machine.sp_regs[4] & 0x02u); /* RSP BREAK retired normally. */

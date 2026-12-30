@@ -67,8 +67,9 @@ static bool execute_vector_memory(uint32_t instruction, bool store)
     return true;
 }
 
-static bool execute_one(N64Machine *machine)
+static bool execute_one(N64Machine *machine, bool *stalled)
 {
+    if (stalled) *stalled = false;
     uint32_t pc = rsp_state.pc & 0x0ffcu;
     uint32_t instruction = rsp_state.imem[pc >> 2];
 
@@ -79,8 +80,16 @@ static bool execute_one(N64Machine *machine)
         ((instruction >> 21) & 31u) == 4u &&
         ((((instruction >> 11) & 31u) == 2u) ||
          (((instruction >> 11) & 31u) == 3u)) &&
-        (machine->sp_regs[4] & 0x08u))
+        (machine->sp_regs[4] & 0x08u)) {
+        /*
+         * This is a pipeline stall, not a retired instruction. Return to the
+         * machine scheduler immediately so the queued DMA can advance before
+         * the RSP retries RD_LEN/WR_LEN. Repeatedly "executing" the same MTC0
+         * inside one instruction budget starves the shared RCP timeline.
+         */
+        if (stalled) *stalled = true;
         return true;
+    }
 
     bool had_delay = rsp_state.has_delay_slot != 0;
     uint32_t delayed_target = rsp_state.branch_target & 0x0ffcu;
@@ -385,10 +394,13 @@ extern "C" void n64_rsp_run_pending(N64Machine *machine, uint32_t instruction_bu
     bind_registers(machine);
     uint32_t executed = 0;
     while (rsp_active && executed < instruction_budget) {
-        if (!execute_one(machine)) {
+        bool stalled = false;
+        if (!execute_one(machine, &stalled)) {
             rsp_active = false;
             break;
         }
+        if (stalled)
+            break;
         executed++;
     }
 

@@ -2082,6 +2082,11 @@ static void test_hle_boot_and_cic_detection(void)
     uint32_t word=0;
     assert(n64_bus_read32(&machine,0x80000400u,&word) && word==0x24080001u);
     assert(n64_bus_read32(&machine,0x80000318u,&word) && word==N64_RDRAM_BASE_SIZE);
+    /* HLE bypasses IPL3, but must leave the RDRAM interface in the state
+     * expected by software running after the boot handoff. */
+    assert(machine.ri_current_loaded && machine.ri_regs[3] == 0x14u);
+    assert(n64_bus_write32(&machine,0x03f8000cu,1u<<25));
+    assert(n64_bus_read32(&machine,0x03f00000u,&word) && word==0xb4190010u);
     n64_machine_destroy(&machine);
     rom_unload(&rom);
     unlink(path);

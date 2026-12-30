@@ -842,6 +842,12 @@ bool n64_cpu_boot_hle(N64Cpu *cpu,N64Machine *machine)
     memset(machine->sp_regs,0,sizeof(machine->sp_regs));
     memset(machine->dpc_regs,0,sizeof(machine->dpc_regs));
     machine->sp_regs[4]=1u; /* SP starts halted until an RSP task is submitted. */
+    /* HLE skips IPL3, so install the RI state that IPL3 normally leaves
+     * behind: RDRAM register access is enabled and the selected device ID is
+     * the normal 0x14 value. RI_CURRENT_LOAD is latched by writing register 2. */
+    machine->ri_regs[2] = 1u;
+    machine->ri_regs[3] = 0x14u;
+    machine->ri_current_loaded = true;
     machine->pif_boot_state=N64_PIF_BOOT_HLE_READY;
     machine->pif_rom_lockout=true;
     machine->pif_reset_enabled=true;

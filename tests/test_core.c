@@ -2081,6 +2081,7 @@ static void test_hle_boot_and_cic_detection(void)
     assert(machine.pif_ram[0x27u]==machine.cic_seed);
     uint32_t word=0;
     assert(n64_bus_read32(&machine,0x80000400u,&word) && word==0x24080001u);
+    assert(n64_bus_read32(&machine,0x80000318u,&word) && word==N64_RDRAM_BASE_SIZE);
     n64_machine_destroy(&machine);
     rom_unload(&rom);
     unlink(path);

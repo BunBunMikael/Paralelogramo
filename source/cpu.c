@@ -814,7 +814,7 @@ bool n64_cpu_boot_hle(N64Cpu *cpu,N64Machine *machine)
     default: break;
     }
     static const uint32_t boot_info[7] = {
-        0u, 0u, 0xb0000000u, 0u, 0u, 0u, N64_RDRAM_EXPANDED_SIZE
+        0u, 0u, 0xb0000000u, 0u, 0u, 0u, (uint32_t)machine->rdram_size
     };
     uint32_t info[7];
     memcpy(info,boot_info,sizeof(info));

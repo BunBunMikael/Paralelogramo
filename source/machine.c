@@ -263,31 +263,45 @@ static bool sp_dma_submit_cpu(N64Machine *m, bool dram_to_sp, uint32_t length_re
 
 static void sp_dma_advance(N64Machine *m, uint32_t cycles)
 {
-    if (!m->sp_dma_count || !cycles) return;
-    N64SpDma *dma = &m->sp_dma_queue[m->sp_dma_head];
-    uint32_t elapsed = cycles;
-    if ((uint64_t)elapsed > dma->cycles_remaining)
-        elapsed = (uint32_t)dma->cycles_remaining;
-    dma->cycles_remaining -= elapsed;
-    dma->cycle_phase = (uint8_t)(dma->cycle_phase + elapsed);
+    if (!m || !m->sp_dma_count || !cycles)
+        return;
 
-    while (dma->cycle_phase >= 2u && dma->blocks_transferred <
-           (dma->length / 8u) * dma->count) {
-        dma->cycle_phase -= 2u;
-        sp_dma_transfer_block(m, dma);
+    /*
+     * The two SP DMA descriptors form a FIFO. A scheduler slice can span
+     * the completion of the head descriptor and part of the following one;
+     * carrying the unused cycles forward is necessary for back-to-back
+     * libdragon RSP uploads and avoids inserting an artificial idle gap.
+     */
+    while (cycles && m->sp_dma_count) {
+        N64SpDma *dma = &m->sp_dma_queue[m->sp_dma_head];
+        uint32_t elapsed = cycles;
+        if ((uint64_t)elapsed > dma->cycles_remaining)
+            elapsed = (uint32_t)dma->cycles_remaining;
+
+        dma->cycles_remaining -= elapsed;
+        dma->cycle_phase = (uint8_t)(dma->cycle_phase + elapsed);
+        cycles -= elapsed;
+
+        while (dma->cycle_phase >= 2u &&
+               dma->blocks_transferred <
+               (dma->length / 8u) * dma->count) {
+            dma->cycle_phase -= 2u;
+            sp_dma_transfer_block(m, dma);
+        }
+
+        if (dma->cycles_remaining)
+            break;
+
+        m->sp_regs[0] = (dma->sp_address & 0x1000u) |
+                        ((dma->sp_address + dma->length * dma->count) & 0x0ff8u);
+        m->sp_regs[1] = (dma->dram_address +
+                         dma->count * (dma->length + dma->skip)) & 0x00fffff8u;
+        m->sp_regs[dma->dram_to_sp ? 2u : 3u] = 0x0ff8u;
+        memset(dma, 0, sizeof(*dma));
+        m->sp_dma_head = (uint8_t)((m->sp_dma_head + 1u) & 1u);
+        m->sp_dma_count--;
+        sp_dma_update_status(m);
     }
-
-    if (dma->cycles_remaining != 0u) return;
-
-    m->sp_regs[0] = (dma->sp_address & 0x1000u) |
-                    ((dma->sp_address + dma->length * dma->count) & 0x0ff8u);
-    m->sp_regs[1] = (dma->dram_address +
-                     dma->count * (dma->length + dma->skip)) & 0x00fffff8u;
-    m->sp_regs[dma->dram_to_sp ? 2u : 3u] = 0x0ff8u;
-    memset(dma, 0, sizeof(*dma));
-    m->sp_dma_head = (uint8_t)((m->sp_dma_head + 1u) & 1u);
-    m->sp_dma_count--;
-    sp_dma_update_status(m);
 }
 
 static void pif_parse_joybus(N64Machine *m)

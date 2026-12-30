@@ -1858,6 +1858,51 @@ static void test_sp_task_control_registers(void)
 }
 
 
+static void test_rsp_dma_full_stall_retries_rd_len(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    /* Two 16-byte DMEM uploads occupy both SP DMA queue entries. */
+    for (unsigned i = 0; i < 0x30u; i += 4u)
+        assert(n64_bus_write32(&machine, 0x100u + i, 0x11110000u + i));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE, 0x0000u));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 4u, 0x0100u));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 8u, 15u));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE, 0x0010u));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 4u, 0x0110u));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 8u, 15u));
+    assert(machine.sp_dma_count == 2u);
+
+    /*
+     * ADDIU r8, r0, 15; MTC0 r8, RD_LEN; BREAK. MTC0 must remain on
+     * its instruction until the first descriptor frees a queue slot, then
+     * submit the third transfer rather than dropping the write.
+     */
+    machine.sp_mem[0x1000u / 4u] = (0x09u << 26) | (8u << 16) | 15u;
+    machine.sp_mem[0x1004u / 4u] = (0x10u << 26) | (4u << 21) |
+                                   (8u << 16) | (2u << 11);
+    machine.sp_mem[0x1008u / 4u] = 0x0000000du;
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE, 0x0020u));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 4u, 0x0120u));
+    assert(n64_bus_write32(&machine, 0x04080000u, 0u));
+    assert(n64_bus_write32(&machine, N64_SP_REG_BASE + 0x10u, 1u));
+
+    n64_machine_advance_cycles(&machine, 9u);
+    assert(machine.sp_dma_count == 1u);
+    assert(machine.sp_dma_queue[machine.sp_dma_head].sp_address == 0x0010u);
+    assert(machine.sp_regs[4] & 0x02u); /* RSP BREAK retired normally. */
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_rsp_observes_completed_imem_dma_beat(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -2274,6 +2319,7 @@ int main(void)
     test_sp_task_control_registers();
     test_sp_dma_invalidates_ll_reservation();
     test_rsp_observes_completed_imem_dma_beat();
+    test_rsp_dma_full_stall_retries_rd_len();
     test_sp_dma_wraps_local_memory_bank();
     test_rdp_sync_full_command();
     test_vi_line_counter_and_interrupt();

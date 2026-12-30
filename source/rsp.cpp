@@ -254,6 +254,26 @@ static bool execute_one(N64Machine *machine)
             else if (rs == 2u) RSP_CFC2(&rsp_state, rt, rd);
             else if (rs == 4u) RSP_MTC2(&rsp_state, rt, rd, (instruction >> 7) & 15u);
             else if (rs == 6u) RSP_CTC2(&rsp_state, rt, rd);
+            else if (rs == 8u) {
+                /* BC2F/BC2T and their likely forms test the RSP's
+                 * vector-condition flag. Unlike a scalar COP1 condition,
+                 * VCC is a lane mask; the architectural branch condition
+                 * is the low condition bit exposed by CFC2. */
+                bool condition = (rsp_state.cp2.flags[RSP::RSP_VCC].e[0] & 1u) != 0;
+                bool likely = (rt & 2u) != 0;
+                bool truth = (rt & 1u) != 0;
+                if (condition == truth) {
+                    branch = true;
+                    branch_instruction = true;
+                    branch_target = (pc + 4u + (uint32_t)(simm * 4)) & 0x0ffcu;
+                } else if (likely) {
+                    /* BC2FL/BC2TL annul the delay slot when not taken. */
+                    rsp_state.pc = (pc + 8u) & 0x0ffcu;
+                } else {
+                    branch_instruction = true;
+                    branch_target = (pc + 8u) & 0x0ffcu;
+                }
+            }
             break;
         case 0x20: result = (uint32_t)(int32_t)(int8_t)READ_MEM_U8(rsp_state.dmem, (a + (uint32_t)simm) & 0xfffu); write_rt = true; break;
         case 0x21: result = (uint32_t)(int32_t)(int16_t)READ_MEM_U16(rsp_state.dmem, (a + (uint32_t)simm) & 0xffeu); write_rt = true; break;

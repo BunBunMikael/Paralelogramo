@@ -1012,19 +1012,20 @@ static bool write_register(N64Machine *m, uint32_t address, uint32_t value)
         unsigned index = (address - N64_DPC_BASE) >> 2;
         switch (index) {
         case 0:
-            if (!m->dpc_start_valid) {
+            /* START is writable only while no end address is pending. */
+            if (!m->dpc_end_valid) {
                 m->dpc_regs[0] = value & 0x00fffff8u;
                 m->dpc_start_valid = true;
             }
             return true;
         case 1:
             m->dpc_regs[1] = value & 0x00fffff8u;
-            m->dpc_end_valid = true;
             if (m->dpc_start_valid) {
                 m->dpc_regs[2] = m->dpc_regs[0];
                 m->dpc_fetch_address = m->dpc_regs[0];
                 m->dpc_start_valid = false;
             }
+            m->dpc_end_valid = (m->dpc_regs[2] != m->dpc_regs[1]);
             n64_machine_rdp_flush(m);
             return true;
         case 3:

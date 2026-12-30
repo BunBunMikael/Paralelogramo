@@ -237,9 +237,15 @@ static bool execute_one(N64Machine *machine)
         case 0x0e: result = a ^ uimm; write_rt = true; break;
         case 0x0f: result = uimm << 16; write_rt = true; break;
         case 0x10: {
-            if (rd >= 8u)
-                break; /* Only SP register indices 0..7 are implemented. */
-            uint32_t address = N64_SP_REG_BASE + rd * 4u;
+            /* RSP COP0 exposes both the SP register bank (0..7) and
+             * the DPC register bank (8..15). Libdragon's RSP display-list
+             * paths use the latter to submit RDP work without involving
+             * the CPU's MMIO path. */
+            if (rd >= 16u)
+                break;
+            uint32_t address = rd < 8u ?
+                N64_SP_REG_BASE + rd * 4u :
+                N64_DPC_BASE + (rd - 8u) * 4u;
             if (rs == 0u) {
                 uint32_t value = 0;
                 if (n64_bus_read32(machine, address, &value) && rt)

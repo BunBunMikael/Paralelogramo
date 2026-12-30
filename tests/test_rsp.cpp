@@ -305,6 +305,31 @@ int main()
     assert(n64_bus_read32(&machine, 0x04000004u, &value) && value == 0u);
 
     n64_rsp_reset();
+    memset(machine.sp_mem, 0, sizeof(machine.sp_mem));
+    memset(machine.rdram, 0, machine.rdram_size);
+    machine.sp_regs[4] = 0;
+    machine.dpc_regs[3] = 0;
+    machine.sp_task_pending = true;
+    machine.sp_pc = 0;
+    /* RSP COP0 registers 8..15 are the DPC bank. Exercise writes to
+     * DPC_STATUS and readback through MFC0, as used by RSP-side RDP
+     * submission code. */
+    machine.sp_mem[imem + 0] = i_type(0x09, 0, 8, 8);
+    machine.sp_mem[imem + 1] = (0x10u << 26) | (4u << 21) | (8u << 16) | (11u << 11); /* MTC0 DPC_STATUS. */
+    machine.sp_mem[imem + 2] = (0x10u << 26) | (0u << 21) | (9u << 16) | (11u << 11); /* MFC0 DPC_STATUS. */
+    machine.sp_mem[imem + 3] = i_type(0x09, 0, 10, 4);
+    machine.sp_mem[imem + 4] = (0x10u << 26) | (4u << 21) | (10u << 16) | (11u << 11); /* Clear FREEZE. */
+    machine.sp_mem[imem + 5] = (0x10u << 26) | (0u << 21) | (11u << 16) | (11u << 11);
+    machine.sp_mem[imem + 6] = i_type(0x2b, 0, 9, 0);
+    machine.sp_mem[imem + 7] = i_type(0x2b, 0, 11, 4);
+    machine.sp_mem[imem + 8] = 0x0000000du;
+    for (unsigned i = 0; i < 16 && !(machine.sp_regs[4] & 1u); i++)
+        n64_rsp_run_pending(&machine, 1u);
+    assert((machine.sp_regs[4] & 0x03u) == 0x03u);
+    assert(n64_bus_read32(&machine, 0x04000000u, &value) && value == 0x02u);
+    assert(n64_bus_read32(&machine, 0x04000004u, &value) && value == 0u);
+
+    n64_rsp_reset();
     free(machine.rdram);
     return 0;
 }

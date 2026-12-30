@@ -320,14 +320,24 @@ int main()
     machine.sp_mem[imem + 3] = i_type(0x09, 0, 10, 4);
     machine.sp_mem[imem + 4] = (0x10u << 26) | (4u << 21) | (10u << 16) | (11u << 11); /* Clear FREEZE. */
     machine.sp_mem[imem + 5] = (0x10u << 26) | (0u << 21) | (11u << 16) | (11u << 11);
-    machine.sp_mem[imem + 6] = i_type(0x2b, 0, 9, 0);
-    machine.sp_mem[imem + 7] = i_type(0x2b, 0, 11, 4);
-    machine.sp_mem[imem + 8] = 0x0000000du;
-    for (unsigned i = 0; i < 16 && !(machine.sp_regs[4] & 1u); i++)
+    machine.sp_mem[imem + 6] = i_type(0x0f, 0, 12, 0);
+    machine.sp_mem[imem + 7] = i_type(0x0d, 12, 12, 0x100);
+    machine.sp_mem[imem + 8] = (0x10u << 26) | (4u << 21) | (12u << 16) | (8u << 11); /* DPC_START. */
+    machine.sp_mem[imem + 9] = i_type(0x0f, 0, 13, 0);
+    machine.sp_mem[imem + 10] = i_type(0x0d, 13, 13, 0x108);
+    machine.sp_mem[imem + 11] = (0x10u << 26) | (4u << 21) | (13u << 16) | (9u << 11); /* DPC_END. */
+    machine.sp_mem[imem + 12] = (0x10u << 26) | (0u << 21) | (14u << 16) | (10u << 11); /* DPC_CURRENT. */
+    machine.sp_mem[imem + 13] = i_type(0x2b, 0, 9, 0);
+    machine.sp_mem[imem + 14] = i_type(0x2b, 0, 11, 4);
+    machine.sp_mem[imem + 15] = i_type(0x2b, 0, 14, 8);
+    machine.sp_mem[imem + 16] = 0x0000000du;
+    for (unsigned i = 0; i < 24 && !(machine.sp_regs[4] & 1u); i++)
         n64_rsp_run_pending(&machine, 1u);
     assert((machine.sp_regs[4] & 0x03u) == 0x03u);
     assert(n64_bus_read32(&machine, 0x04000000u, &value) && value == 0x02u);
     assert(n64_bus_read32(&machine, 0x04000004u, &value) && value == 0u);
+    assert(n64_bus_read32(&machine, 0x04000008u, &value) && value == 0x100u);
+    assert(machine.dpc_end_valid && machine.dpc_fetch_address == 0x100u);
 
     n64_rsp_reset();
     free(machine.rdram);

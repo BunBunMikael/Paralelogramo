@@ -1587,17 +1587,18 @@ void n64_machine_advance_cycles(N64Machine *machine, uint32_t cycles)
             else
                 machine->eeprom_busy_cycles -= step;
         }
-        dpc_advance(machine, step);
-
         /*
-         * Complete SP DMA beats at the end of this RCP interval before
-         * allowing the RSP to consume its instruction budget. The scheduler
-         * already splits at each two-cycle beat boundary; running the RSP
-         * first made it observe the previous IMEM/DMEM contents for one extra
-         * instruction, breaking freshly uploaded libdragon microcode.
+         * SP DMA beat completion is visible to every RCP consumer at this
+         * boundary. Apply it before DPC XBUS fetch as well as before RSP
+         * instruction execution: a display list uploaded into DMEM/IMEM must
+         * not be fetched from the previous contents on the completion edge.
+         * The scheduler splits at each two-cycle beat boundary, so this
+         * ordering remains deterministic without per-byte timing overhead.
          */
         if (machine->sp_dma_count)
             sp_dma_advance(machine, step);
+
+        dpc_advance(machine, step);
 
         /* The RSP runs at two thirds of the VR4300 clock. Keep its fractional
          * clock phase across scheduler slices and execute tasks on the shared

@@ -761,6 +761,18 @@ static void test_vr4300_tlb_refill_and_invalid_vectors(void)
     assert(!n64_cpu_step(&cpu,&machine));
     assert(cpu.pc==0xffffffff80000000ull);
     assert(((cpu.cp0[13]>>2)&31u)==2u);
+    assert(cpu.cp0[8]==0x00400000u);
+    assert((cpu.cp0[10]&0xffffe0ffu)==0x00400000u);
+    assert((cpu.cp0[4]&0x007ffff0u)==((0x00400000u>>9)&0x007ffff0u));
+    assert((cpu.cp0[20]&0x7ffffff0u)==((0x00400000u>>9)&0x7ffffff0u));
+
+    /* EXL already set suppresses the refill vector even on a true miss. */
+    n64_cpu_reset(&cpu);
+    cpu.cp0[12] |= 2u;
+    cpu.pc=0xffffffff80000100ull; cpu.next_pc=cpu.pc+4u;
+    cpu.gpr[8]=0x00400000u;
+    assert(!n64_cpu_step(&cpu,&machine));
+    assert(cpu.pc==0xffffffff80000180ull);
 
     /* A matching VPN with V=0 is TLB-invalid, not a refill miss. */
     n64_cpu_reset(&cpu);

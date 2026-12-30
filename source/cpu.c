@@ -536,14 +536,25 @@ static void write_cp0_register(N64Cpu *c, unsigned rd, uint64_t value, bool wide
 
 static void exception(N64Cpu *c, unsigned code, uint64_t bad, bool in_delay_slot, uint64_t branch_pc)
 {
+    /* Refill-vector eligibility is determined from the pre-exception EXL
+     * state. Capture it before stacking Status.EXL below; testing afterward
+     * makes every miss look like an already-nested exception. */
+    bool tlb_refill = (code == 2u || code == 3u) &&
+                      !(c->cp0[CP0_STATUS] & 2u);
+
     if ((code >= 1u && code <= 5u) || code == 23u)
         c->cp0[CP0_BADVADDR] = bad;
     if (code >= 1u && code <= 5u) {
         c->cp0[CP0_CONTEXT] = (c->cp0[CP0_CONTEXT] & ~0x007ffff0ull) |
                               ((bad >> 9) & 0x007ffff0ull);
-        c->cp0[CP0_XCONTEXT] = (c->cp0[CP0_XCONTEXT] & ~0x7ffffff0ull) |
-                               ((bad >> 9) & 0x7ffffff0ull);
-        c->cp0[CP0_ENTRYHI] = (c->cp0[CP0_ENTRYHI] & 0xffu) | (bad & 0xffffe000ull);
+        /* XContext also records the 64-bit address region in bits 32:31;
+         * PTEBase remains software-owned while BadVPN2 is hardware-owned. */
+        c->cp0[CP0_XCONTEXT] =
+            (c->cp0[CP0_XCONTEXT] & ~0x187ffffff0ull) |
+            ((bad >> 9) & 0x7ffffff0ull) |
+            ((bad >> 31) & 0x180000000ull);
+        c->cp0[CP0_ENTRYHI] = (c->cp0[CP0_ENTRYHI] & 0xffu) |
+                              (bad & 0xffffe000ull);
     }
     c->llbit = false;
     c->waiting = false;
@@ -553,28 +564,6 @@ static void exception(N64Cpu *c, unsigned code, uint64_t bad, bool in_delay_slot
     if (!(c->cp0[CP0_STATUS] & 2u)) {
         c->cp0[CP0_EPC] = in_delay_slot ? branch_pc : c->pc;
         c->cp0[CP0_STATUS] |= 2u;
-    }
-    /* A TLB miss has a dedicated refill vector when EXL was clear.
-     * A matching-but-invalid entry (or a modified exception) uses the
-     * general exception vector instead. Compare VPNs with each entry's
-     * variable page mask and honor the paired EntryLo global bits. */
-    bool tlb_refill = false;
-    if ((code == 2u || code == 3u) && !(c->cp0[CP0_STATUS] & 2u)) {
-        uint32_t vaddr = (uint32_t)bad;
-        uint8_t asid = (uint8_t)c->cp0[CP0_ENTRYHI];
-        bool matched = false;
-        for (unsigned i = 0; i < 32u; i++) {
-            const N64TlbEntry *entry = &c->tlb[i];
-            uint32_t mask = normalize_tlb_page_mask(entry->page_mask) | 0x1fffu;
-            if ((vaddr & ~mask) != (entry->entry_hi & ~mask))
-                continue;
-            bool global = (entry->entry_lo0 & 1u) && (entry->entry_lo1 & 1u);
-            if (!global && (uint8_t)entry->entry_hi != asid)
-                continue;
-            matched = true;
-            break;
-        }
-        tlb_refill = !matched;
     }
 
     bool bev = (c->cp0[CP0_STATUS] & (1ull << 22)) != 0;

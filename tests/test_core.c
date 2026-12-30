@@ -230,6 +230,41 @@ static void test_rdp_xbus_and_triangle_command_ingestion(void)
     unlink(path);
 }
 
+static void test_dpc_start_end_latching(void)
+{
+    uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
+    char path[64];
+    write_temp_rom(bytes, sizeof(bytes), path);
+    RomImage rom = {0};
+    assert(rom_load(&rom, path));
+    N64Machine machine = {0};
+    assert(n64_machine_init(&machine, &rom));
+
+    /* FREEZE preserves the pending address pair while software programs it. */
+    assert(n64_bus_write32(&machine, N64_DPC_BASE + 0x0cu, 0x08u));
+    assert(n64_bus_write32(&machine, N64_DPC_BASE, 0x200u));
+    assert(n64_bus_write32(&machine, N64_DPC_BASE + 4u, 0x220u));
+    assert(machine.dpc_regs[0] == 0x200u);
+    assert(machine.dpc_regs[1] == 0x220u);
+    assert(machine.dpc_regs[2] == 0x200u);
+    assert(machine.dpc_end_valid);
+
+    /* A second START cannot replace the active END-delimited list. */
+    assert(n64_bus_write32(&machine, N64_DPC_BASE, 0x300u));
+    assert(machine.dpc_regs[0] == 0x200u);
+    assert(machine.dpc_fetch_address == 0x200u);
+
+    /* Resume, then the list's end is retired and END_VALID drops. */
+    assert(n64_bus_write32(&machine, N64_DPC_BASE + 0x0cu, 0x04u));
+    n64_machine_advance_cycles(&machine, 128u);
+    assert(!machine.dpc_end_valid);
+    assert(machine.dpc_regs[2] == 0x220u);
+
+    n64_machine_destroy(&machine);
+    rom_unload(&rom);
+    unlink(path);
+}
+
 static void test_vi_frame_context_rotation(void)
 {
     uint8_t bytes[0x80] = {0x80, 0x37, 0x12, 0x40};
@@ -2167,6 +2202,7 @@ int main(void)
     test_rom_byte_orders();
     test_machine_bus_and_mi();
     test_rdp_command_lengths_and_large_display_lists();
+    test_dpc_start_end_latching();
     test_vi_frame_context_rotation();
     test_rdp_xbus_and_triangle_command_ingestion();
     test_pi_cartridge_dma();

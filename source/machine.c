@@ -279,15 +279,24 @@ static void sp_dma_advance(N64Machine *m, uint32_t cycles)
             elapsed = (uint32_t)dma->cycles_remaining;
 
         dma->cycles_remaining -= elapsed;
-        dma->cycle_phase = (uint8_t)(dma->cycle_phase + elapsed);
         cycles -= elapsed;
 
-        while (dma->cycle_phase >= 2u &&
-               dma->blocks_transferred <
-               (dma->length / 8u) * dma->count) {
-            dma->cycle_phase -= 2u;
+        /*
+         * A scheduler slice can cover thousands of RCP clocks. Keep the
+         * half-beat phase separate from the wide elapsed count: narrowing
+         * elapsed to uint8_t silently discarded most DMA beats on ordinary
+         * scanline-sized slices, leaving DMAs permanently short of data.
+         */
+        uint64_t beat_units = (uint64_t)dma->cycle_phase + elapsed;
+        uint64_t available_blocks = beat_units / 2u;
+        uint32_t total_blocks = (dma->length / 8u) * dma->count;
+        uint32_t remaining_blocks = total_blocks - dma->blocks_transferred;
+        uint32_t transfer_blocks = available_blocks < remaining_blocks ?
+                                   (uint32_t)available_blocks :
+                                   remaining_blocks;
+        for (uint32_t block = 0; block < transfer_blocks; block++)
             sp_dma_transfer_block(m, dma);
-        }
+        dma->cycle_phase = (uint8_t)(beat_units & 1u);
 
         if (dma->cycles_remaining)
             break;

@@ -20,7 +20,7 @@ APP_VERSION := 0.1.0
 ARCH := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 
 CFLAGS   := -g -Wall -Wextra -O2 -ffunction-sections -fdata-sections $(ARCH)
-CFLAGS   += $(INCLUDE) -D__SWITCH__
+CFLAGS   += $(INCLUDE) -D__SWITCH__ -DHAVE_MMAP=1
 CXXFLAGS := $(CFLAGS) -DPARALLEL_RSP_LIGHTNING -DHAVE_MMAP=1 -fno-rtti -fno-exceptions -pthread -fwrapv -Wno-unused-parameter -Wno-missing-field-initializers -include $(TOPDIR)/source/volk_rename.h
 ASFLAGS  := -g $(ARCH)
 LDFLAGS  = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)

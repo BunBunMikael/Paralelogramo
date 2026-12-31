@@ -53,6 +53,20 @@ extern "C" void *n64_rdp_vulkan_create(void *rdram, size_t rdram_size)
     N64RdpVulkan *backend = new (std::nothrow) N64RdpVulkan();
     if (!backend)
         return nullptr;
+
+    /*
+     * The pinned ParaLLEl-RDP revision requires the Vulkan 1.2 storage-buffer
+     * feature set (notably 8-bit and 16-bit storage). Granite's compatibility
+     * default is Vulkan 1.1, which can make it select the extension fallback
+     * path even on NVK devices that expose the Vulkan 1.2 core interface.
+     * Match the capability level already required by n64_vulkan_probe().
+     * Context copies this structure during set_application_info().
+     */
+    const VkApplicationInfo app_info = {
+        VK_STRUCTURE_TYPE_APPLICATION_INFO, nullptr,
+        "Paralelogramo", 1, "ParaLLEl-RDP", 1, VK_API_VERSION_1_2
+    };
+    backend->context.set_application_info(&app_info);
     if (!backend->context.init_instance_and_device(nullptr, 0, nullptr, 0, 0)) {
         delete backend;
         return nullptr;

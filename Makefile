@@ -32,7 +32,7 @@ ifneq ($(BUILD),$(notdir $(CURDIR)))
 
 export OUTPUT := $(CURDIR)/$(TARGET)
 export TOPDIR := $(CURDIR)
-export VPATH := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) $(foreach dir,$(DATA),$(CURDIR)/$(dir)) $(CURDIR)/third_party/parallel-rsp/rsp $(CURDIR)/third_party/parallel-rsp/arch/simd/rsp $(CURDIR)/third_party/parallel-rdp/parallel-rdp $(CURDIR)/third_party/parallel-rdp/Granite/vulkan $(CURDIR)/third_party/parallel-rdp/Granite/vulkan/texture $(CURDIR)/third_party/parallel-rdp/Granite/util $(CURDIR)/third_party/parallel-rdp/Granite/third_party/volk
+export VPATH := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) $(foreach dir,$(DATA),$(CURDIR)/$(dir)) $(CURDIR)/third_party/parallel-rsp/rsp $(CURDIR)/third_party/parallel-rsp/arch/simd/rsp $(CURDIR)/third_party/parallel-rdp/parallel-rdp $(CURDIR)/third_party/parallel-rdp/Granite/vulkan $(CURDIR)/third_party/parallel-rdp/Granite/vulkan/texture $(CURDIR)/third_party/parallel-rdp/Granite/util $(CURDIR)/third_party/parallel-rdp/Granite/third_party/volk $(CURDIR)/third_party/parallel-rsp/lightning/lib
 export DEPSDIR := $(CURDIR)/$(BUILD)
 
 CFILES   := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c))) volk.c jit_aarch64.c jit_aarch64-cpu.c jit_aarch64-fpu.c jit_aarch64-sz.c jit_aarch64-logical-immediates.c jit_disasm.c jit_memory.c jit_names.c jit_note.c jit_print.c jit_size.c lightning.c

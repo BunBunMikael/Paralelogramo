@@ -74,10 +74,14 @@ extern "C" void *n64_rdp_vulkan_create(void *rdram, size_t rdram_size)
 
     backend->device.set_context(backend->context);
     backend->device.init_frame_contexts(3);
-    RDP::CommandProcessorFlags flags =
-        RDP::COMMAND_PROCESSOR_FLAG_HOST_VISIBLE_HIDDEN_RDRAM_BIT;
+    /*
+     * Hidden RDRAM is renderer-private scratch storage. Keep it in the
+     * device's normal allocation domain; making it host-visible is only
+     * needed by ParaLLEl-RDP's dump/debug path and needlessly constrains
+     * allocation on the Switch's NVK memory heaps.
+     */
     backend->processor = new (std::nothrow) RDP::CommandProcessor(
-        backend->device, rdram, 0, rdram_size, rdram_size / 2u, flags);
+        backend->device, rdram, 0, rdram_size, rdram_size / 2u, 0);
     if (!backend->processor || !backend->processor->device_is_supported()) {
         delete backend;
         return nullptr;

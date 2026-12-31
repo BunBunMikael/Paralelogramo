@@ -10,9 +10,11 @@ namespace {
 static RSP::JIT::CPU rsp_cpu;
 static bool rsp_active;
 static bool rsp_waiting_dma;
+static N64Machine *rsp_machine;
 
 static void bind_machine(N64Machine *machine)
 {
+    rsp_machine = machine;
     RSP::CPUState &state = rsp_cpu.get_state();
     rsp_cpu.set_dmem(machine->sp_mem);
     rsp_cpu.set_imem(machine->sp_mem + (DMEM_SIZE / sizeof(uint32_t)));
@@ -42,18 +44,7 @@ extern "C" int RSP_MFC0(RSP::CPUState *state, unsigned rt, unsigned rd)
 {
     rd &= 15u;
     uint32_t value = 0;
-    N64Machine *machine = nullptr;
-
-    /* The active machine is recovered from the MMIO register pointers. */
-    if (rd < 8u)
-        machine = reinterpret_cast<N64Machine *>(
-            reinterpret_cast<uint8_t *>(state->cp0.cr[rd]) -
-            offsetof(N64Machine, sp_regs) - rd * sizeof(uint32_t));
-    else
-        machine = reinterpret_cast<N64Machine *>(
-            reinterpret_cast<uint8_t *>(state->cp0.cr[rd]) -
-            offsetof(N64Machine, dpc_regs) - (rd - 8u) * sizeof(uint32_t));
-
+    N64Machine *machine = rsp_machine;
     if (machine && n64_bus_read32(machine, cop0_address(rd), &value) && rt)
         state->sr[rt] = value;
     return RSP::MODE_CONTINUE;
@@ -62,17 +53,7 @@ extern "C" int RSP_MFC0(RSP::CPUState *state, unsigned rt, unsigned rd)
 extern "C" int RSP_MTC0(RSP::CPUState *state, unsigned rd, unsigned rt)
 {
     rd &= 15u;
-    N64Machine *machine = nullptr;
-
-    if (rd < 8u)
-        machine = reinterpret_cast<N64Machine *>(
-            reinterpret_cast<uint8_t *>(state->cp0.cr[rd]) -
-            offsetof(N64Machine, sp_regs) - rd * sizeof(uint32_t));
-    else
-        machine = reinterpret_cast<N64Machine *>(
-            reinterpret_cast<uint8_t *>(state->cp0.cr[rd]) -
-            offsetof(N64Machine, dpc_regs) - (rd - 8u) * sizeof(uint32_t));
-
+    N64Machine *machine = rsp_machine;
     if (!machine)
         return RSP::MODE_CHECK_FLAGS;
 
@@ -98,6 +79,7 @@ extern "C" void n64_rsp_reset(void)
     state = RSP::CPUState{};
     rsp_active = false;
     rsp_waiting_dma = false;
+    rsp_machine = nullptr;
 }
 
 extern "C" void n64_rsp_run_pending(N64Machine *machine, uint32_t instruction_budget)
